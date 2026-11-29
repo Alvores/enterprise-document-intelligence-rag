@@ -244,6 +244,8 @@ plan.txt
 training/.venv/
 training/data/*.jsonl
 training/data/*.parquet
+training/data/raw_pdfs/*.pdf
+!training/data/raw_pdfs/.gitkeep
 training/artifacts/*
 !training/artifacts/.gitkeep
 !training/data/.gitkeep

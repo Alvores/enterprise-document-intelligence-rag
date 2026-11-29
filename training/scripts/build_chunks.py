@@ -19,8 +19,8 @@ import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 
-import fitz
 import numpy as np
+import pymupdf
 import yaml
 from sentence_transformers import SentenceTransformer
 
@@ -213,7 +213,7 @@ def merge_blocks(
 
 
 def extract_sentences(
-    doc: fitz.Document,
+    doc: pymupdf.Document,
     entry: dict,
 ) -> tuple[list[str], list[int], dict]:
     keep_pages = entry["keep_pages"]
@@ -337,7 +337,19 @@ def mine_distractors(
         same_doc.sort(key=lambda j: -similarity[anchor, j])
         cross_doc.sort(key=lambda j: -similarity[anchor, j])
 
-        picks = same_doc[:num_distractors]
+        # Enforce mutual non-overlap among selected same-doc distractors.
+        same_picks: list[int] = []
+        for candidate in same_doc:
+            if len(same_picks) >= num_distractors:
+                break
+            if any(
+                abs(sentence_idx[candidate] - sentence_idx[p]) <= 2 * window_size
+                for p in same_picks
+            ):
+                continue
+            same_picks.append(candidate)
+
+        picks = same_picks[:num_distractors]
         picks.extend(cross_doc[: max(0, num_distractors - len(picks))])
 
         records[anchor]["distractors"] = [
@@ -391,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--num-distractors",
         type=int,
-        default=4,
+        default=6,
         help="Hard distractors mined per anchor window.",
     )
     parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility.")
@@ -416,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
 
     for doc_id, entry in documents.items():
         pdf_path = resolve_pdf(manifest_dir, entry)
-        with fitz.open(pdf_path) as doc:
+        with pymupdf.open(pdf_path) as doc:
             sentences, pages, audit = extract_sentences(doc, entry)
         windows = build_windows(
             sentences,

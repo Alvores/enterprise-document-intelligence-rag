@@ -1,8 +1,8 @@
 {
-  "generated": "2026-11-27T21:31:03.050434+00:00",
+  "generated": "2026-11-29T01:36:03.806578+00:00",
   "embedding_model": "BAAI/bge-small-en-v1.5",
   "window_size": 3,
-  "num_distractors": 4,
+  "num_distractors": 6,
   "seed": 42,
   "zero_doc_id_overlap": true,
   "documents": {

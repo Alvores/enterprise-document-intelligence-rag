@@ -1,0 +1,438 @@
+{
+  "generated": "2026-11-29T21:15:54.511892+00:00",
+  "hard_checks_passed": true,
+  "error_count": 0,
+  "errors": [],
+  "tokenizer": "chat-template",
+  "files": {
+    "sft_train.jsonl": {
+      "split": "train",
+      "kind": "sft",
+      "count": 591,
+      "doc_ids": [
+        "fed_mpr_2026_07",
+        "nist_ai_600_1",
+        "nist_csf_2_0"
+      ],
+      "categories": {
+        "single_source": 326,
+        "multi_source": 147,
+        "hard_negative_refusal": 118
+      },
+      "token_stats": {
+        "full": {
+          "count": 591,
+          "median": 1467,
+          "p95": 1813,
+          "max": 2006
+        },
+        "full_over_cap": 0
+      }
+    },
+    "sft_val.jsonl": {
+      "split": "val",
+      "kind": "sft",
+      "count": 117,
+      "doc_ids": [
+        "dpo_paper_2024"
+      ],
+      "categories": {
+        "single_source": 66,
+        "hard_negative_refusal": 23,
+        "multi_source": 28
+      },
+      "token_stats": {
+        "full": {
+          "count": 117,
+          "median": 1612,
+          "p95": 1797,
+          "max": 1931
+        },
+        "full_over_cap": 0
+      }
+    },
+    "dpo_train.jsonl": {
+      "split": "train",
+      "kind": "dpo",
+      "count": 398,
+      "doc_ids": [
+        "fed_mpr_2026_07",
+        "nist_ai_600_1",
+        "nist_csf_2_0"
+      ],
+      "categories": {
+        "false_refusal": 62,
+        "citation_error": 118,
+        "failure_to_refuse": 100,
+        "unsupported_claim": 118
+      },
+      "token_stats": {
+        "prompt": {
+          "count": 398,
+          "median": 1413,
+          "p95": 1717,
+          "max": 1987
+        },
+        "prompt_over_cap": 4,
+        "full": {
+          "count": 398,
+          "median": 1486,
+          "p95": 1794,
+          "max": 2044
+        },
+        "full_over_cap": 0
+      }
+    },
+    "dpo_val.jsonl": {
+      "split": "val",
+      "kind": "dpo",
+      "count": 80,
+      "doc_ids": [
+        "dpo_paper_2024"
+      ],
+      "categories": {
+        "failure_to_refuse": 20,
+        "false_refusal": 12,
+        "unsupported_claim": 24,
+        "citation_error": 24
+      },
+      "token_stats": {
+        "prompt": {
+          "count": 80,
+          "median": 1545,
+          "p95": 1721,
+          "max": 1774
+        },
+        "prompt_over_cap": 0,
+        "full": {
+          "count": 80,
+          "median": 1605,
+          "p95": 1812,
+          "max": 1857
+        },
+        "full_over_cap": 0
+      }
+    },
+    "eval_stress_test.jsonl": {
+      "split": "test_stress",
+      "kind": "eval",
+      "count": 95,
+      "doc_ids": [
+        "fomc_minutes_2026_06"
+      ],
+      "categories": {
+        "premise_or_period_trap_unanswerable": 25,
+        "gold_dropped_unanswerable": 25,
+        "exact_numeric_citation": 20,
+        "multi_source_synthesis": 25
+      },
+      "token_stats": {
+        "prompt": {
+          "count": 95,
+          "median": 1342,
+          "p95": 1446,
+          "max": 1517
+        },
+        "prompt_over_cap": 0
+      }
+    },
+    "eval_held_out.jsonl": {
+      "split": "test_held_out",
+      "kind": "eval",
+      "count": 80,
+      "doc_ids": [
+        "attention_is_all_you_need"
+      ],
+      "categories": {
+        "single_source": 40,
+        "hard_negative_refusal": 20,
+        "multi_source": 20
+      },
+      "token_stats": {
+        "prompt": {
+          "count": 80,
+          "median": 1375,
+          "p95": 1737,
+          "max": 1778
+        },
+        "prompt_over_cap": 0
+      }
+    }
+  },
+  "zero_doc_id_overlap": true,
+  "doc_to_split": {
+    "nist_ai_600_1": "train",
+    "nist_csf_2_0": "train",
+    "fed_mpr_2026_07": "train",
+    "dpo_paper_2024": "val",
+    "fomc_minutes_2026_06": "test_stress",
+    "attention_is_all_you_need": "test_held_out"
+  },
+  "duplicate_questions": [
+    {
+      "question": "what techniques can be used to address general risks associated with a lack of explainability and transparency in gai systems?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0013"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0025"
+        }
+      ]
+    },
+    {
+      "question": "why might generative ai (gai) call for different levels of oversight from ai actors or different human-ai configurations?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0019"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0063"
+        }
+      ]
+    },
+    {
+      "question": "how does executive order 14110 define generative ai?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0109"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0118"
+        }
+      ]
+    },
+    {
+      "question": "what types of adverse impacts should be assessed for value chain or other ai actors exposed to certain information during gai training and maintenance?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0222"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0247"
+        }
+      ]
+    },
+    {
+      "question": "what is a csf quick start guide according to the glossary?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0279"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0337"
+        }
+      ]
+    },
+    {
+      "question": "which specific nist special publication provides in-depth information on cybersecurity supply chain risk management (c-scrm)?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0305"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0333"
+        }
+      ]
+    },
+    {
+      "question": "what is a csf informative reference?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0309"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0327"
+        }
+      ]
+    },
+    {
+      "question": "which csf function is located in the center of the wheel because it informs how an organization will implement the other five functions?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0314"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0347"
+        }
+      ]
+    },
+    {
+      "question": "how did the effective federal funds rate change relative to the interest on reserve balances (iorb) rate?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0384"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0591"
+        }
+      ]
+    },
+    {
+      "question": "what factors contributed to higher measured prices according to the report?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0395"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0500"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0583"
+        }
+      ]
+    },
+    {
+      "question": "why have the prescriptions of the simple policy rules remained somewhat elevated relative to their pre-2020 levels?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0405"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0417"
+        }
+      ]
+    },
+    {
+      "question": "why did the bureau of labor statistics fail to collect october employment and wage data in 2025?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0448"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0485"
+        }
+      ]
+    },
+    {
+      "question": "what caused market-based measures of the expected path of the federal funds rate to move up significantly following little change early in 2026?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0478"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0578"
+        }
+      ]
+    },
+    {
+      "question": "what was the median reading of expected inflation over the next 5 to 10 years in the university of michigan surveys of consumers when it climbed in may, and what did it fall back to in june?",
+      "occurrences": [
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0489"
+        },
+        {
+          "file": "sft_train.jsonl",
+          "example_id": "sft_train_0504"
+        }
+      ]
+    },
+    {
+      "question": "how might sophisticated threat actors use gai-powered security co-pilots across the attack chain?",
+      "occurrences": [
+        {
+          "file": "dpo_train.jsonl",
+          "example_id": "dpo_train_0033"
+        },
+        {
+          "file": "dpo_train.jsonl",
+          "example_id": "dpo_train_0119"
+        }
+      ]
+    },
+    {
+      "question": "what factors should organizations consider when decommissioning gai systems according to govern 1.7?",
+      "occurrences": [
+        {
+          "file": "dpo_train.jsonl",
+          "example_id": "dpo_train_0063"
+        },
+        {
+          "file": "dpo_train.jsonl",
+          "example_id": "dpo_train_0089"
+        }
+      ]
+    },
+    {
+      "question": "what information do practitioners provide to managers and executives as controls are implemented to manage risk?",
+      "occurrences": [
+        {
+          "file": "dpo_train.jsonl",
+          "example_id": "dpo_train_0178"
+        },
+        {
+          "file": "dpo_train.jsonl",
+          "example_id": "dpo_train_0231"
+        }
+      ]
+    },
+    {
+      "question": "how can the employment-to-population (epop) ratio be expressed in terms of the labor force participation rate and the unemployment rate, and under what conditions does it decrease?",
+      "occurrences": [
+        {
+          "file": "dpo_train.jsonl",
+          "example_id": "dpo_train_0364"
+        },
+        {
+          "file": "dpo_train.jsonl",
+          "example_id": "dpo_train_0396"
+        }
+      ]
+    },
+    {
+      "question": "according to the staff review of the financial situation, what did the rise in nominal treasury yields, particularly at shorter maturities, reflect?",
+      "occurrences": [
+        {
+          "file": "eval_stress_test.jsonl",
+          "example_id": "eval_stress_test_0017"
+        },
+        {
+          "file": "eval_stress_test.jsonl",
+          "example_id": "eval_stress_test_0046"
+        }
+      ]
+    },
+    {
+      "question": "under what condition regarding sequence length and representation dimensionality are self-attention layers computationally faster than recurrent layers?",
+      "occurrences": [
+        {
+          "file": "eval_held_out.jsonl",
+          "example_id": "eval_held_out_0056"
+        },
+        {
+          "file": "eval_held_out.jsonl",
+          "example_id": "eval_held_out_0071"
+        }
+      ]
+    }
+  ],
+  "meta_leakage_questions": []
+}
