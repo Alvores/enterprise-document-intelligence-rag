@@ -7,6 +7,7 @@ on:
     paths:
       - "backend/**"
       - "infra/terraform/**"
+      - "training/**"
       - ".github/workflows/pr_validation.yml"
 
 env:
@@ -47,6 +48,11 @@ jobs:
 
       - name: Format Check with Ruff
         run: ruff format --check backend/
+
+      - name: Lint Training Scripts with Ruff
+        run: |
+          ruff check training/scripts/
+          ruff format --check training/scripts/
 
       - name: Run Pytest
         env:
