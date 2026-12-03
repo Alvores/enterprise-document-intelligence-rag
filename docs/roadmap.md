@@ -55,10 +55,11 @@
 - [x] Cloud hardening: OIDC-authenticated worker endpoint, `GET /documents/{document_id}` polling, `4096Mi` Cloud Run memory + `startup_cpu_boost`, offline-baked models/tokenizers (`HF_HUB_OFFLINE=1`), Gate 1 Ragas benchmarking
 
 ### Phase 8: Post-Training (ADR-017, ADR-018)
-- [ ] Create isolated `training/` CUDA workspace
-- [ ] Curate RAG SFT dataset with relevant + distractor chunks
-- [ ] Run QLoRA SFT for citation formatting and distractor filtering
-- [ ] Run DPO alignment for grounded refusals and hallucination reduction
+- [x] Create isolated `training/` CUDA workspace
+- [x] Curate RAG SFT dataset with relevant + distractor chunks
+- [x] Run QLoRA SFT for citation formatting and distractor filtering
+- [x] Run DPO alignment for grounded refusals and hallucination reduction
+- [x] Run Gate 2 3-way ablation (Base vs. SFT vs. SFT+DPO) on 175 unseen items with paired McNemar/bootstrap stats (`PROMOTE SFT+DPO`)
 
 ### Phase 9: High-Throughput Serving (ADR-019)
 - [ ] Deploy vLLM with PagedAttention and automatic prefix caching
@@ -75,3 +76,4 @@
 - [ ] Optimize CPU reranker latency on Cloud Run (`cpu = "4"`, tune `TOP_K_RETRIEVAL`, evaluate ONNX/MiniLM, deduplicate overlapping sentence windows)
 - [ ] Share a single `HuggingFaceEmbedding` singleton across `IngestionService` and `RetrievalService`
 - [ ] Migrate deprecated `llama-index-llms-gemini` to `llama-index-llms-google-genai`
+- [ ] Post-training v2: mine on-policy SFT multi-source failures for DPO preference pairs and evaluate collision-resistant source tags (`[Source 1]`) for academic PDFs
