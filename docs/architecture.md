@@ -41,7 +41,7 @@ Query → Hybrid Search (Top-25) → Window Expansion + Cross-Encoder Rerank (To
 - ✅ **Phase 5 (Cloud Deployment):** Serverless architecture via GCP Cloud Run, Private Cloud SQL, and Terraform IaC
 - ✅ **v0.2.0 Phase 6 (Evaluation & Tracing):** Ragas RAG Triad metrics, expanded golden dataset, Arize Phoenix spans
 - ✅ **v0.2.0 Phase 7 (Async Ingestion & Reranking):** GCS + Pub/Sub ingestion, sentence-window parsing, cross-encoder reranking
-- ⏳ **v0.2.0 Phase 8 (Post-Training):** Isolated CUDA workspace, QLoRA SFT, DPO alignment
+- ✅ **v0.2.0 Phase 8 (Post-Training):** Isolated CUDA workspace, synthetic RAG SFT + DPO datasets, QLoRA SFT + DPO alignment of Qwen3-8B, and Gate 2 3-way ablation (`PROMOTE SFT+DPO`)
 - ⏳ **v0.2.0 Phase 9 (Serving):** vLLM with PagedAttention and automatic prefix caching
 - ⏳ **v0.2.0 Phase 10 (Frontend):** React SPA with SSE token streaming and citations
 
@@ -54,6 +54,21 @@ Query → Hybrid Search (Top-25) → Window Expansion + Cross-Encoder Rerank (To
 | Answer Relevancy | 0.8518 | 0.9182 |
 
 Sources: [`docs/benchmarks/gate_0_baseline.md`](./benchmarks/gate_0_baseline.md), [`docs/benchmarks/gate_1_reranker.md`](./benchmarks/gate_1_reranker.md)
+
+### Gate 2: Post-Training Ablation (175 Unseen Items — Base vs. SFT vs. SFT+DPO)
+
+| Metric | Base (Qwen3-8B) | Stage 1 (SFT) | Stage 2 (SFT+DPO) |
+|--------|-----------------|---------------|-------------------|
+| End-to-End Pass | 0.6686 | 0.8971 | 0.9029 |
+| Strict Grounding Pass | 0.6857 | 0.9029 | 0.9143 |
+| Failure-to-Refuse Rate (lower is better) | 0.4143 | 0.0143 | 0.0143 |
+| False-Refusal Rate (lower is better) | 0.0000 | 0.0381 | 0.0381 |
+| Refusal F1 | 0.7387 | 0.9650 | 0.9650 |
+| Faithfulness (Attempted Answers) | 0.9238 | 0.9802 | 0.9802 |
+| Semantic Citation Alignment | 0.8667 | 0.9802 | 0.9802 |
+| Key-Fact Recall (All Answerable) | 0.9143 | 0.8516 | 0.8500 |
+
+Sources: [`docs/benchmarks/gate_2_post_training_ablation.md`](./benchmarks/gate_2_post_training_ablation.md), [`training/artifacts/phase_8d_metrics.json`](../training/artifacts/phase_8d_metrics.json)
 
 ## See Also
 - [Architecture Decision Records](./decisions.md)
