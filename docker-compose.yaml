@@ -59,6 +59,62 @@ services:
       phoenix:
         condition: service_started
 
+  vllm:
+    image: vllm/vllm-openai:latest
+    container_name: rag-vllm
+    profiles: ["gpu"]
+    ipc: host
+    ports:
+      - "127.0.0.1:8001:8000"
+    environment:
+      - HF_HUB_OFFLINE=1
+      - TRANSFORMERS_OFFLINE=1
+    volumes:
+      - ./training/outputs/sft_merged_fp8:/models/sft_merged_fp8:ro
+      - ./training/outputs/dpo_adapter:/models/dpo_adapter:ro
+      - vllm_cache:/root/.cache/vllm
+      - flashinfer_cache:/root/.cache/flashinfer
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    command:
+      - /models/sft_merged_fp8
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+      - --served-model-name
+      - rag-sft
+      - --enable-lora
+      - --lora-modules
+      - rag-dpo=/models/dpo_adapter
+      - --max-lora-rank
+      - "16"
+      - --enable-prefix-caching
+      - --enable-prompt-tokens-details
+      - --reasoning-parser
+      - qwen3
+      - --default-chat-template-kwargs
+      - '{"enable_thinking": false}'
+      - --gpu-memory-utilization
+      - "0.85"
+      - --max-model-len
+      - "4096"
+      - --generation-config
+      - vllm
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 180s
+
 volumes:
   pgdata:
   phoenixdata:
+  vllm_cache:
+  flashinfer_cache:
