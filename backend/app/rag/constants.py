@@ -9,28 +9,44 @@ HYBRID_VECTOR_WEIGHT = 0.7
 
 # --- Prompt Engineering ---
 
-# This is the System Prompt that acts as the unbreakable rules of engagement for the LLM.
-RAG_SYSTEM_TEMPLATE = """
+# Canonical refusal prefix (aligned with training/scripts/rag_prompt_format.py).
+RAG_REFUSAL_PREFIX = "I cannot answer this based on the provided documents."
+
+# Static system grounding prompt used with numbered sources injected into the user
+# message (prefix-cache-friendly ordering: system -> sources -> question).
+RAG_SYSTEM_PROMPT = (
+    "You are a precise document-grounded assistant. Answer the user's question "
+    "strictly from the numbered sources in the user message ([1] through [5]).\n"
+    "Rules:\n"
+    "1. Every factual claim must include an inline bracket citation such as [1], or "
+    "[1][3] when a claim is supported by multiple sources.\n"
+    "2. Never use outside knowledge or extrapolate beyond the provided sources.\n"
+    "3. If the sources do not contain enough information to answer, respond starting "
+    f'with "{RAG_REFUSAL_PREFIX}" followed by a brief one-sentence explanation of what '
+    "specific information is missing, with no fabricated citations."
+)
+
+# Legacy response-synthesizer templates (kept aligned with the same refusal prefix).
+RAG_SYSTEM_TEMPLATE = f"""
 You are a highly precise Enterprise AI Assistant.
 Your primary directive is to answer the user's query using ONLY the provided context.
 
 Context Information is below:
 ---------------------
-{context_str}
+{{context_str}}
 ---------------------
 
 Rules of Engagement:
 1. Analyze the context carefully. Extract only the information necessary to answer the query.
 2. If the answer is not explicitly contained within the context, you must reply:
-   "I do not have enough information in the provided documents to answer this query."
+   "{RAG_REFUSAL_PREFIX}"
 3. Do not rely on your prior knowledge.
 4. Keep your answer concise, professional, and directly address the user's question.
 
-User Query: {query_str}
+User Query: {{query_str}}
 Answer:
 """
 
-# Used if the retrieved context exceeds the model's single-prompt token limit.
 RAG_REFINE_TEMPLATE = """
 You are a highly precise Enterprise AI Assistant.
 Your primary directive is to answer the user's query using ONLY the provided context.
