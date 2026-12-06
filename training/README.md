@@ -1,4 +1,4 @@
-# Training Workspace (Phase 8A–8D)
+# Training & Serving Evaluation Workspace (Phase 8A–9C)
 
 Isolated CUDA post-training and evaluation workspace for the Enterprise Document
 Intelligence RAG platform. It fine-tunes and aligns Qwen3-8B for citation-accurate,
@@ -22,8 +22,8 @@ training/
 ├── configs/                    # sft_qwen3_8b.yaml, dpo_qwen3_8b.yaml
 ├── data/                       # corpus manifest, chunk pools, SFT/DPO/eval JSONL
 ├── scripts/                    # data, training, and eval scripts (see below)
-├── outputs/                    # sft_merged, sft_dpo_merged, adapters, preds/scores
-└── artifacts/                  # phase_8d_metrics.json
+├── outputs/                    # sft_merged, sft_merged_fp8, sft_dpo_merged, adapters, preds/scores
+└── artifacts/                  # phase_8d_metrics.json, phase_9c_vllm_benchmark.json
 ```
 
 ## Prerequisites (WSL2)
@@ -95,3 +95,30 @@ alignment `86.7% → 98.0%`, with `0%` `<think>` leakage and shorter median outp
 
 - Full gate report: [`../docs/benchmarks/gate_2_post_training_ablation.md`](../docs/benchmarks/gate_2_post_training_ablation.md)
 - Structured metrics: [`artifacts/phase_8d_metrics.json`](artifacts/phase_8d_metrics.json)
+
+## Phase 9: Offline FP8 Quantization & vLLM Benchmarking
+
+Quantizes `outputs/sft_merged` offline with `llmcompressor` (`FP8_DYNAMIC`, `lm_head` retained in BF16) and benchmarks the live `docker-compose.yaml` GPU vLLM sidecar (`rag-sft` + dynamic LoRA `rag-dpo`).
+
+```bash
+# 1. Offline FP8 W8A8 quantization (~27s, 15.27 GB -> 8.80 GB)
+env -u VIRTUAL_ENV uv run --with llmcompressor python scripts/quantize_fp8.py \
+  --input-dir outputs/sft_merged \
+  --output-dir outputs/sft_merged_fp8
+
+# 2. Flush vLLM KV cache before measuring cold TTFT (from repo root)
+docker compose --profile gpu restart vllm
+
+# 3. Run Gate 3 benchmark suite (Prefix Cache, Concurrency 1/4/8, n=95 FP8 Parity)
+env -u VIRTUAL_ENV uv run python scripts/benchmark_vllm.py \
+  --base-url http://127.0.0.1:8001 \
+  --model rag-dpo \
+  --base-served-model rag-sft \
+  --data-path data/eval_stress_test.jsonl \
+  --output artifacts/phase_9c_vllm_benchmark.json
+```
+
+> **Note:** Always run `docker compose --profile gpu restart vllm` before measuring cold TTFT so previously warmed prefix-cache blocks do not skew cold-turn latency. Pass `--skip-parity` to run only Experiments 1 & 2, or `--parity-limit N` for a quick smoke check.
+
+- Gate 3 report: [`../docs/benchmarks/gate_3_vllm_serving.md`](../docs/benchmarks/gate_3_vllm_serving.md)
+- Structured metrics: [`artifacts/phase_9c_vllm_benchmark.json`](artifacts/phase_9c_vllm_benchmark.json)

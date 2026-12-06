@@ -61,10 +61,11 @@
 - [x] Run DPO alignment for grounded refusals and hallucination reduction
 - [x] Run Gate 2 3-way ablation (Base vs. SFT vs. SFT+DPO) on 175 unseen items with paired McNemar/bootstrap stats (`PROMOTE SFT+DPO`)
 
-### Phase 9: High-Throughput Serving (ADR-019)
-- [ ] Deploy vLLM with PagedAttention and automatic prefix caching
-- [ ] Extend `LLMService` to route to the vLLM endpoint
-- [ ] Load the DPO LoRA adapter dynamically
+### Phase 9: High-Throughput Serving (ADR-019, ADR-022)
+- [x] Offline `FP8_DYNAMIC` quantization of `sft_merged` (`15.27 GB → 8.80 GB`, `lm_head` in BF16)
+- [x] Deploy isolated GPU Compose vLLM sidecar (`profiles: ["gpu"]`) with PagedAttention and automatic prefix caching
+- [x] Extend `LLMService` (`vllm` | `ollama` | `gemini`) and `RetrievalService` (`build_grounded_messages()` + `cached_prompt_tokens` telemetry)
+- [x] Load the DPO LoRA adapter dynamically (`rag-sft` + `rag-dpo`) and run Gate 3 serving & accuracy-parity benchmarks (`PASS`)
 
 ### Phase 10: React SPA & SSE Frontend (ADR-020)
 - [ ] React SPA

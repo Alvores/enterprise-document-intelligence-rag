@@ -1,7 +1,7 @@
 # System Architecture: Enterprise Document Intelligence RAG
 
 ## Overview
-A production-ready Retrieval-Augmented Generation (RAG) platform built with FastAPI, LlamaIndex, PostgreSQL/pgvector, and Ollama. Designed for local-first development with a direct deployment path to GCP Cloud Run.
+A production-ready Retrieval-Augmented Generation (RAG) platform built with FastAPI, LlamaIndex, PostgreSQL/pgvector, and a 3-provider LLM serving layer (vLLM, Ollama, and Gemini). Designed for local-first development with a direct deployment path to GCP Cloud Run.
 
 ## Technology Stack
 | Layer | Technology | Justification |
@@ -11,13 +11,13 @@ A production-ready Retrieval-Augmented Generation (RAG) platform built with Fast
 | **RAG Core** | LlamaIndex 0.14 | Native structures for document retrieval |
 | **Vector DB** | PostgreSQL 16 + pgvector | Enterprise-grade, ACID-compliant, private VPC IP, hybrid search ready via pgvector |
 | **Embeddings** | BAAI/bge-small-en-v1.5 | High-performance open-source embedding model with asymmetric query instructions |
-| **LLM (Dev/Cloud)** | Ollama (qwen3:8b) / Gemini 3.5 Flash-Lite (configurable via LLM_MODEL) | Local zero-cost dev (qwen3:8b) seamlessly transitioning to high-speed cloud generation |
-| **Telemetry** | Hugging Face Transformers | Native AutoTokenizers for 100% exact LLMOps token counting; tokenizers baked offline (`/app/models/bge-small-en-v1.5`, `/app/models/qwen3-8b-tokenizer`) with `HF_HUB_OFFLINE=1` on Cloud Run |
+| **LLM (Serving / Dev / Cloud)** | 3-provider `LLMService` (`vllm` \| `ollama` \| `gemini`) | Explicit `LLM_PROVIDER` routing (`vllm` via `OpenAILike` -> `rag-dpo`/`rag-sft`, local `ollama` `qwen3:8b`, or Cloud Run `gemini`); unset auto-detects `gemini` when `GEMINI_API_KEY` is present, else `ollama` |
+| **Telemetry** | Hugging Face Transformers + vLLM Usage | Native AutoTokenizers for 100% exact LLMOps token counting (`HF_HUB_OFFLINE=1` baked into `/app/models/`) plus structured `cached_prompt_tokens` prefix-cache telemetry extracted from vLLM responses |
 | **Evaluation / Observability** | Ragas + Arize Phoenix (OpenTelemetry) | Continuous RAG Triad scoring and self-hosted span tracing instead of binary LLM-judge pass/fail |
 | **Async Queue** | GCP Pub/Sub + Cloud Storage | Decouples PDF upload from ingestion; OIDC-authenticated Pub/Sub push (`POST /documents/worker`), 180s ack deadline, 5-attempt DLQ, and `GET /documents/{document_id}` polling |
 | **Reranker** | BAAI/bge-reranker-base | Cross-encoder second stage prunes Top-25 hybrid hits to the highest-signal Top-5 |
 | **Post-Training** | HF PEFT QLoRA + TRL (SFT/DPO) | Fine-tunes Qwen 8B for inline citations, distractor filtering, and grounded refusals |
-| **Inference Server** | vLLM (PagedAttention + prefix caching) | High-throughput serving of the DPO-aligned LoRA adapter with KV-cache reuse |
+| **Inference Server** | vLLM (`profiles: ["gpu"]` sidecar) | Offline `FP8_DYNAMIC` (`rag-sft`) + dynamic Punica LoRA (`rag-dpo`), PagedAttention, automatic prefix caching, container-to-container routing (`rag-api -> http://vllm:8000/v1`) |
 | **CI/CD** | GitHub Actions | Automated uv linting, testing, and Artifact Registry publishing; manual `Ops: Manual Infra Control` (`apply`) runs Terraform + `gcloud run deploy :latest`, while PR merges (`docker_publish.yml`) build and push only |
 | **Logging** | python-json-logger | Structured JSON logs natively parsed by OpenShift/GCP |
 | **Infra Local** | Docker & Compose | Containerized for parity, internal DNS routing |
@@ -25,13 +25,15 @@ A production-ready Retrieval-Augmented Generation (RAG) platform built with Fast
 
 ## Data Flow
 
-### Current (Phase 7)
-PDF → GCS + Pub/Sub Push → PyMuPDF → Sentence-Window Nodes → BGE Embeddings → pgvector
-Query → Hybrid Search (Top-25) → Window Expansion + Cross-Encoder Rerank (Top-5) → Ollama qwen3:8b / Gemini 3.5 Flash-Lite → JSON Response + Citations
+### Current (Phase 9)
+- **Ingestion:** `PDF → GCS + Pub/Sub Push → PyMuPDF → Sentence-Window Nodes → BGE Embeddings → pgvector`
+- **Query & Grounded Synthesis:** `Query → Hybrid Search (Top-25) → Window Expansion + Cross-Encoder Rerank (Top-5) → build_grounded_messages() (RAG_SYSTEM_PROMPT → [1]..[5] sources → Question:) → LLMService (vllm via http://vllm:8000/v1 | ollama | gemini) → JSON Response + Citations + cached_prompt_tokens Telemetry`
 
-### Target (Phases 8–10)
-PDF → GCS + Pub/Sub Push → PyMuPDF → Sentence-Window Nodes → BGE Embeddings → pgvector
-Query → Hybrid Search (Top-25) → Window Expansion + Cross-Encoder Rerank (Top-5) → vLLM (DPO Qwen-8B + Prefix Cache) → SSE Stream
+Static-before-dynamic prompt ordering (`RAG_SYSTEM_PROMPT` followed by `[1]..[5]` numbered source blocks before the dynamic `Question:` suffix) preserves exact training-serving parity and maximizes vLLM Automatic Prefix Caching hit rates (`95.7%` warm hits).
+
+### Target (Phase 10)
+- **Ingestion:** `PDF → GCS + Pub/Sub Push → PyMuPDF → Sentence-Window Nodes → BGE Embeddings → pgvector`
+- **Query:** `Query → Hybrid Search (Top-25) → Window Expansion + Cross-Encoder Rerank (Top-5) → vLLM (FP8 rag-sft + Dynamic LoRA rag-dpo + Prefix Cache) → SSE Stream (React SPA)`
 
 ## Status Tracker
 - ✅ **Phase 1 (Foundation):** FastAPI, PostgreSQL, pgvector, Logging, Health endpoints
@@ -42,7 +44,7 @@ Query → Hybrid Search (Top-25) → Window Expansion + Cross-Encoder Rerank (To
 - ✅ **v0.2.0 Phase 6 (Evaluation & Tracing):** Ragas RAG Triad metrics, expanded golden dataset, Arize Phoenix spans
 - ✅ **v0.2.0 Phase 7 (Async Ingestion & Reranking):** GCS + Pub/Sub ingestion, sentence-window parsing, cross-encoder reranking
 - ✅ **v0.2.0 Phase 8 (Post-Training):** Isolated CUDA workspace, synthetic RAG SFT + DPO datasets, QLoRA SFT + DPO alignment of Qwen3-8B, and Gate 2 3-way ablation (`PROMOTE SFT+DPO`)
-- ⏳ **v0.2.0 Phase 9 (Serving):** vLLM with PagedAttention and automatic prefix caching
+- ✅ **v0.2.0 Phase 9 (Serving):** Offline `FP8_DYNAMIC` quantization (`15.27 GB → 8.80 GB`), isolated GPU Compose vLLM sidecar serving `rag-sft` + dynamic LoRA `rag-dpo`, 3-provider `LLMService`, prefix-cache-ordered `build_grounded_messages()`, `cached_prompt_tokens` telemetry, and Gate 3 serving benchmark (`PASS`)
 - ⏳ **v0.2.0 Phase 10 (Frontend):** React SPA with SSE token streaming and citations
 
 ## Evaluation Benchmarks (Ablation Gates)
@@ -69,6 +71,18 @@ Sources: [`docs/benchmarks/gate_0_baseline.md`](./benchmarks/gate_0_baseline.md)
 | Key-Fact Recall (All Answerable) | 0.9143 | 0.8516 | 0.8500 |
 
 Sources: [`docs/benchmarks/gate_2_post_training_ablation.md`](./benchmarks/gate_2_post_training_ablation.md), [`training/artifacts/phase_8d_metrics.json`](../training/artifacts/phase_8d_metrics.json)
+
+### Gate 3: vLLM Production Serving & FP8 Accuracy Parity (RTX 5070 Ti 16 GB)
+
+| Dimension | Metric | Result |
+|-----------|--------|--------|
+| **Offline FP8 Quantization** | `sft_merged` footprint (`lm_head` in BF16) | `15.27 GB → 8.80 GB` (`1.73x`, `27.1s`) |
+| **Prefix Caching (`rag-dpo`)** | Cold → Warm TTFT p50 (`95.7%` warm cache hit) | `154.4 ms → 37.0 ms` (`4.17x` speedup) |
+| **LoRA KV Isolation** | Cross-adapter `rag-dpo → rag-sft` cached tokens | `0 / 1,401` (`0.0%`, `TTFT=150.8 ms`) |
+| **Concurrency Scaling (`1 → 8`)** | Output throughput / Peak KV / Preemptions | `62.2 → 199.3 tok/s` (`3.20x`) / `47.3%` / `0` |
+| **FP8 vs. NF4 Parity (`n=95`)** | `rag-dpo` strict grounding / gold recall / citation prec. | `93.7%` (`0.0pp`) / `94.4%` (`+1.1pp`) / `94.8%` (`+0.7pp`) |
+
+Sources: [`docs/benchmarks/gate_3_vllm_serving.md`](./benchmarks/gate_3_vllm_serving.md), [`training/artifacts/phase_9c_vllm_benchmark.json`](../training/artifacts/phase_9c_vllm_benchmark.json)
 
 ## See Also
 - [Architecture Decision Records](./decisions.md)
