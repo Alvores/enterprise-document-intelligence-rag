@@ -46,8 +46,16 @@ services:
       # Use host.docker.internal to bridge to Ollama running on your Windows host
       - OLLAMA_HOST=http://host.docker.internal:11434
       - LLM_MODEL=qwen3:8b
+      # Optional vLLM routing (empty LLM_PROVIDER keeps auto-detect -> Ollama).
+      # Set LLM_PROVIDER=vllm and run `docker compose --profile gpu up -d` to route
+      # rag-api to rag-vllm over internal Docker DNS.
+      - LLM_PROVIDER=${LLM_PROVIDER:-}
+      - VLLM_BASE_URL=${VLLM_BASE_URL:-http://vllm:8000/v1}
+      - VLLM_MODEL=${VLLM_MODEL:-rag-dpo}
+      - VLLM_API_KEY=${VLLM_API_KEY:-EMPTY}
       - EMBEDDING_MODEL=/app/models/bge-small-en-v1.5
       - RERANKER_MODEL=/app/models/bge-reranker-base
+      - API_KEY=${API_KEY}
       # Send OTLP spans to the Phoenix container over the compose network
       - PHOENIX_COLLECTOR_ENDPOINT=http://phoenix:6006/v1/traces
     extra_hosts:
@@ -59,6 +67,62 @@ services:
       phoenix:
         condition: service_started
 
+  vllm:
+    image: vllm/vllm-openai:latest
+    container_name: rag-vllm
+    profiles: ["gpu"]
+    ipc: host
+    ports:
+      - "127.0.0.1:8001:8000"
+    environment:
+      - HF_HUB_OFFLINE=1
+      - TRANSFORMERS_OFFLINE=1
+    volumes:
+      - ./training/outputs/sft_merged_fp8:/models/sft_merged_fp8:ro
+      - ./training/outputs/dpo_adapter:/models/dpo_adapter:ro
+      - vllm_cache:/root/.cache/vllm
+      - flashinfer_cache:/root/.cache/flashinfer
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    command:
+      - /models/sft_merged_fp8
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+      - --served-model-name
+      - rag-sft
+      - --enable-lora
+      - --lora-modules
+      - rag-dpo=/models/dpo_adapter
+      - --max-lora-rank
+      - "16"
+      - --enable-prefix-caching
+      - --enable-prompt-tokens-details
+      - --reasoning-parser
+      - qwen3
+      - --default-chat-template-kwargs
+      - '{"enable_thinking": false}'
+      - --gpu-memory-utilization
+      - "0.85"
+      - --max-model-len
+      - "4096"
+      - --generation-config
+      - vllm
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 180s
+
 volumes:
   pgdata:
   phoenixdata:
+  vllm_cache:
+  flashinfer_cache:

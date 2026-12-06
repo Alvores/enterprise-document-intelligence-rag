@@ -1,23 +1,77 @@
 from typing import Any
 from urllib.parse import urlparse
 
-from llama_index.core import PromptTemplate, VectorStoreIndex, get_response_synthesizer
 from llama_index.core import Settings as LlamaIndexSettings
+from llama_index.core import VectorStoreIndex
+from llama_index.core.base.llms.types import ChatMessage, MessageRole
 from llama_index.core.callbacks import CallbackManager, TokenCountingHandler
 from llama_index.core.postprocessor import (
     MetadataReplacementPostProcessor,
     SentenceTransformerRerank,
 )
-from llama_index.core.query_engine import RetrieverQueryEngine
 from llama_index.core.retrievers import VectorIndexRetriever
+from llama_index.core.schema import NodeWithScore
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from llama_index.vector_stores.postgres import PGVectorStore
 from transformers import AutoTokenizer
 
 from backend.app.core.config import settings
 from backend.app.core.logging import logger
-from backend.app.rag.constants import HYBRID_VECTOR_WEIGHT, RAG_REFINE_TEMPLATE, RAG_SYSTEM_TEMPLATE
+from backend.app.rag.constants import HYBRID_VECTOR_WEIGHT, RAG_SYSTEM_PROMPT
 from backend.app.services.llm_factory import llm_service
+
+_DOC_ID_KEYS = ("doc_id", "file_name", "filename", "document_id")
+_PAGE_KEYS = ("page", "page_label", "page_number")
+
+
+def _resolve_metadata(metadata: dict[str, Any], keys: tuple[str, ...], fallback: str) -> str:
+    for key in keys:
+        value = metadata.get(key)
+        if value not in (None, ""):
+            return str(value)
+    return fallback
+
+
+def format_numbered_sources(nodes: list[NodeWithScore]) -> str:
+    """Format reranked nodes as `[i] (doc_id: ..., page: ...)` blocks joined by blank lines."""
+    blocks: list[str] = []
+    for idx, node in enumerate(nodes, start=1):
+        metadata = getattr(node, "metadata", None) or {}
+        doc_id = _resolve_metadata(metadata, _DOC_ID_KEYS, "unknown")
+        page = _resolve_metadata(metadata, _PAGE_KEYS, "n/a")
+        text = node.get_content().strip()
+        blocks.append(f"[{idx}] (doc_id: {doc_id}, page: {page})\n{text}")
+    return "\n\n".join(blocks)
+
+
+def build_grounded_messages(nodes: list[NodeWithScore], query: str) -> list[ChatMessage]:
+    """Build [system, user] messages with static prompt -> sources -> question ordering."""
+    sources_block = format_numbered_sources(nodes)
+    return [
+        ChatMessage(role=MessageRole.SYSTEM, content=RAG_SYSTEM_PROMPT),
+        ChatMessage(role=MessageRole.USER, content=f"{sources_block}\n\nQuestion: {query}"),
+    ]
+
+
+def extract_cached_prompt_tokens(chat_response: Any) -> int | None:
+    """Safely extract vLLM's cached prompt tokens from a chat response raw payload."""
+    raw = getattr(chat_response, "raw", None)
+    usage = raw.get("usage") if isinstance(raw, dict) else getattr(raw, "usage", None)
+    if usage is None:
+        return None
+    details = (
+        usage.get("prompt_tokens_details")
+        if isinstance(usage, dict)
+        else getattr(usage, "prompt_tokens_details", None)
+    )
+    if details is None:
+        return None
+    value = (
+        details.get("cached_tokens")
+        if isinstance(details, dict)
+        else getattr(details, "cached_tokens", None)
+    )
+    return int(value) if value is not None else None
 
 
 class RetrievalService:
@@ -44,7 +98,8 @@ class RetrievalService:
         self.embed_model.callback_manager = self.callback_manager
 
         self._index = None
-        self._query_engine = None
+        self._retriever = None
+        self._postprocessors = None
 
     @property
     def index(self) -> VectorStoreIndex:
@@ -68,21 +123,22 @@ class RetrievalService:
         return self._index
 
     @property
-    def query_engine(self) -> RetrieverQueryEngine:
-        """Assembles the retrieval, the LLM, and the system prompt."""
-        if self._query_engine is None:
-            logger.info("Initializing RAG Query Engine...")
-
-            # 1. Configure the Retriever (Fetch Top 5 chunks)
-            retriever = VectorIndexRetriever(
+    def retriever(self) -> VectorIndexRetriever:
+        """Assembles the hybrid retriever (Top-K candidates)."""
+        if self._retriever is None:
+            self._retriever = VectorIndexRetriever(
                 index=self.index,
                 similarity_top_k=settings.TOP_K_RETRIEVAL,
                 vector_store_query_mode="hybrid",
                 alpha=HYBRID_VECTOR_WEIGHT,
             )
+        return self._retriever
 
-            # 2. Assemble the Engine with our local Ollama model and processors
-            postprocessors = [
+    @property
+    def postprocessors(self) -> list:
+        """Window expansion + cross-encoder reranking to Top-N."""
+        if self._postprocessors is None:
+            self._postprocessors = [
                 MetadataReplacementPostProcessor(target_metadata_key="window"),
                 SentenceTransformerRerank(
                     model=settings.RERANKER_MODEL,
@@ -90,35 +146,10 @@ class RetrievalService:
                     device="cpu",
                 ),
             ]
-
-            synthesizer = get_response_synthesizer(
-                response_mode="compact",
-                text_qa_template=PromptTemplate(RAG_SYSTEM_TEMPLATE),
-                refine_template=PromptTemplate(RAG_REFINE_TEMPLATE),
-                llm=llm_service.llm,
-            )
-
-            self._query_engine = RetrieverQueryEngine.from_args(
-                retriever=retriever,
-                node_postprocessors=postprocessors,
-                response_synthesizer=synthesizer,
-                llm=llm_service.llm,
-            )
-
-            # 3. Inject our strict Enterprise System Prompt
-            # qa_prompt = PromptTemplate(RAG_SYSTEM_TEMPLATE)
-            # refine_prompt = PromptTemplate(RAG_REFINE_TEMPLATE)
-            # self._query_engine.update_prompts(
-            #     {
-            #         "response_synthesizer:text_qa_template": qa_prompt,
-            #         "response_synthesizer:refine_template": refine_prompt,
-            #     }
-            # )
-
-        return self._query_engine
+        return self._postprocessors
 
     def query(self, user_question: str) -> dict[str, Any]:
-        """Executes a RAG query and extracts citations."""
+        """Executes a RAG query, generates a grounded answer, and extracts citations."""
         logger.info("Executing RAG query", extra={"query": user_question})
 
         # Ensure callback manager is active
@@ -127,12 +158,22 @@ class RetrievalService:
         self.embed_counter.reset_counts()
 
         try:
-            # 1. Run the query through the engine
-            response = self.query_engine.query(user_question)
+            # 1. Retrieve candidates and rerank to the Top-N window-expanded nodes.
+            nodes = self.retriever.retrieve(user_question)
+            for postprocessor in self.postprocessors:
+                nodes = postprocessor.postprocess_nodes(nodes, query_str=user_question)
 
-            # 2. Extract citations (The exact chunks used by the LLM)
+            if not nodes:
+                logger.info("Empty retrieval; returning empty response")
+                return {"answer": "Empty Response", "sources": []}
+
+            # 2. Build prefix-cache-friendly messages and generate.
+            messages = build_grounded_messages(nodes, user_question)
+            chat_response = llm_service.llm.chat(messages)
+
+            # 3. Extract citations (the exact chunks used by the LLM).
             citations = []
-            for node in response.source_nodes:
+            for node in nodes:
                 citations.append(
                     {
                         "document_id": node.metadata.get("document_id", "Unknown"),
@@ -142,7 +183,8 @@ class RetrievalService:
                     }
                 )
 
-            # 3. Log Exact Telemetry
+            # 4. Log exact telemetry (including vLLM cached prompt tokens).
+            cached_prompt_tokens = extract_cached_prompt_tokens(chat_response)
             logger.info(
                 "Exact LLM Telemetry Captured",
                 extra={
@@ -150,12 +192,21 @@ class RetrievalService:
                     "completion_tokens": self.llm_counter.completion_llm_token_count,
                     "total_llm_tokens": self.llm_counter.total_llm_token_count,
                     "embedding_tokens": self.embed_counter.total_embedding_token_count,
+                    "cached_prompt_tokens": cached_prompt_tokens,
                 },
             )
             logger.info("Query successful", extra={"citations_retrieved": len(citations)})
 
-            # 4. Return the payload
-            return {"answer": str(response), "sources": citations}
+            # 5. Extract the assistant message content cleanly (avoid the
+            #    "assistant: " prefix that ChatResponse.__str__() prepends).
+            message = getattr(chat_response, "message", None)
+            if message is not None:
+                answer = (message.content or "").strip()
+            else:
+                answer = str(chat_response).strip()
+
+            # 6. Return the payload.
+            return {"answer": answer, "sources": citations}
 
         except Exception as e:
             logger.error("RAG query failed", extra={"error": str(e)})

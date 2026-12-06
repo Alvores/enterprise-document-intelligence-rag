@@ -62,6 +62,17 @@ class Settings:
         "yes",
     )
 
+    # LLM Provider Routing (`vllm`, `gemini`, or `ollama`; unset = auto-detect)
+    LLM_PROVIDER: str | None = os.getenv("LLM_PROVIDER") or None
+
+    # vLLM Configuration
+    VLLM_BASE_URL: str = os.getenv("VLLM_BASE_URL", "http://127.0.0.1:8001/v1")
+    VLLM_MODEL: str = os.getenv("VLLM_MODEL", "rag-dpo")
+    VLLM_API_KEY: str = os.getenv("VLLM_API_KEY", "EMPTY")
+    VLLM_TEMPERATURE: float = get_env_float("VLLM_TEMPERATURE", 0.0)
+    VLLM_MAX_TOKENS: int = get_env_int("VLLM_MAX_TOKENS", 320)
+    VLLM_CONTEXT_WINDOW: int = get_env_int("VLLM_CONTEXT_WINDOW", 4096)
+
     # File Upload Constraints
     MAX_FILE_SIZE_BYTES: int = int(os.getenv("MAX_FILE_SIZE_BYTES", str(50 * 1024 * 1024)))  # 50MB
 
