@@ -255,3 +255,7 @@ frontend/node_modules/
 frontend/dist/
 frontend/.env.local
 frontend/.env.*.local
+
+# Allow frontend TypeScript utility modules under frontend/src/lib/
+!frontend/src/lib/
+!frontend/src/lib/**
