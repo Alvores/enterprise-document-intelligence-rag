@@ -1,0 +1,300 @@
+{
+  "timestamp": "2026-12-06T16:32:40.792045+00:00",
+  "base_url": "http://127.0.0.1:8001",
+  "model": "rag-dpo",
+  "base_served_model": "rag-sft",
+  "data_path": "data/eval_stress_test.jsonl",
+  "config": {
+    "concurrency_levels": [
+      1,
+      4,
+      8
+    ],
+    "requests_per_level": 24,
+    "prefix_contexts": 10,
+    "warm_repeats": 2,
+    "parity_limit": null,
+    "max_tokens": 180,
+    "parity_max_tokens": 320,
+    "skip_parity": false
+  },
+  "experiments": {
+    "prefix_cache_speedup": {
+      "model": "rag-dpo",
+      "num_contexts": 10,
+      "warm_repeats_per_context": 2,
+      "cold": {
+        "num_requests": 10,
+        "ttft_ms": {
+          "count": 10,
+          "mean": 161.61314000200946,
+          "p50": 154.3745960079832,
+          "p95": 212.2794035385595
+        },
+        "mean_prompt_tokens": 1364.5,
+        "mean_cached_tokens": 166.4,
+        "mean_cache_hit_rate": 0.12178007241724682
+      },
+      "warm": {
+        "num_requests": 20,
+        "ttft_ms": {
+          "count": 20,
+          "mean": 37.20914070436265,
+          "p50": 36.97882799315266,
+          "p95": 39.96013178839348
+        },
+        "mean_prompt_tokens": 1344.4,
+        "mean_cached_tokens": 1286.4,
+        "mean_cache_hit_rate": 0.9570436452032972
+      },
+      "ttft_speedup_p50": 4.174675196211427,
+      "ttft_speedup_mean": 4.343372003295438,
+      "prometheus_delta": {
+        "prefix_cache_hits": 27392.0,
+        "prefix_cache_queries": 40533.0,
+        "prefix_cache_hit_rate": 0.6757950312091382
+      },
+      "lora_isolation_check": {
+        "probe_example_id": "eval_stress_test_0005",
+        "warm_model": "rag-dpo",
+        "cross_adapter_model": "rag-sft",
+        "prompt_tokens": 1401,
+        "cached_tokens": 0,
+        "cache_hit_rate": 0.0,
+        "ttft_ms": 150.79849597532302,
+        "isolated_zero_cached_tokens": true
+      }
+    },
+    "concurrency_scaling": {
+      "model": "rag-dpo",
+      "requests_per_level": 24,
+      "max_tokens": 180,
+      "levels": [
+        {
+          "concurrency": 1,
+          "num_requests": 24,
+          "wall_clock_seconds": 21.579871202004142,
+          "requests_per_second": 1.1121475089142838,
+          "output_tokens_per_second": 62.2339210196618,
+          "total_tokens_per_second": 1560.0649181295116,
+          "total_prompt_tokens": 32323,
+          "total_completion_tokens": 1343,
+          "ttft_ms": {
+            "count": 24,
+            "mean": 129.3549669183752,
+            "p50": 153.8686720014084,
+            "p95": 158.58400166762294
+          },
+          "tpot_ms": {
+            "count": 24,
+            "mean": 14.006734713782551,
+            "p50": 13.995291708736673,
+            "p95": 14.076208223364768
+          },
+          "itl_ms": {
+            "count": 1295,
+            "mean": 13.987935220905396,
+            "p50": 14.03575498261489,
+            "p95": 14.654771302593872,
+            "p99": 15.206154093029907
+          },
+          "e2e_ms": {
+            "count": 24,
+            "mean": 899.1188700844456,
+            "p50": 675.1391520083416,
+            "p95": 1743.4368918053224
+          },
+          "preemptions_delta": 0.0,
+          "prefix_cache_hit_rate": 0.2930421062401386,
+          "prometheus_prefix_cache_hit_rate": 0.2930421062401386,
+          "peak_kv_cache_usage_perc": 0.07122507122507127
+        },
+        {
+          "concurrency": 4,
+          "num_requests": 24,
+          "wall_clock_seconds": 7.8473800840147305,
+          "requests_per_second": 3.0583455552112837,
+          "output_tokens_per_second": 138.89986063251246,
+          "total_tokens_per_second": 4299.396695303062,
+          "total_prompt_tokens": 32649,
+          "total_completion_tokens": 1090,
+          "ttft_ms": {
+            "count": 24,
+            "mean": 250.54902074771235,
+            "p50": 193.69040749734268,
+            "p95": 524.912148005387
+          },
+          "tpot_ms": {
+            "count": 24,
+            "mean": 21.280468940209094,
+            "p50": 21.374892767568525,
+            "p95": 26.199161184378774
+          },
+          "itl_ms": {
+            "count": 1042,
+            "mean": 21.238223716902418,
+            "p50": 14.582665506168269,
+            "p95": 103.65709812176549,
+            "p99": 128.37168094993098
+          },
+          "e2e_ms": {
+            "count": 24,
+            "mean": 1195.898882291658,
+            "p50": 1122.3745495080948,
+            "p95": 1875.8502880984452
+          },
+          "preemptions_delta": 0.0,
+          "prefix_cache_hit_rate": 0.13329657876198353,
+          "prometheus_prefix_cache_hit_rate": 0.13329657876198353,
+          "peak_kv_cache_usage_perc": 0.23931623931623935
+        },
+        {
+          "concurrency": 8,
+          "num_requests": 24,
+          "wall_clock_seconds": 6.503416946012294,
+          "requests_per_second": 3.690367725033546,
+          "output_tokens_per_second": 199.27985715181148,
+          "total_tokens_per_second": 5123.460524921573,
+          "total_prompt_tokens": 32024,
+          "total_completion_tokens": 1296,
+          "ttft_ms": {
+            "count": 24,
+            "mean": 377.9054466249363,
+            "p50": 201.37139949656557,
+            "p95": 1040.9724535667915
+          },
+          "tpot_ms": {
+            "count": 24,
+            "mean": 31.298576629486657,
+            "p50": 34.461180863547185,
+            "p95": 39.070678129907094
+          },
+          "itl_ms": {
+            "count": 1248,
+            "mean": 29.101907140988587,
+            "p50": 16.00584750121925,
+            "p95": 118.4394064504886,
+            "p99": 177.18848935328293
+          },
+          "e2e_ms": {
+            "count": 24,
+            "mean": 1922.3803667470445,
+            "p50": 1770.160214000498,
+            "p95": 3062.182215458596
+          },
+          "preemptions_delta": 0.0,
+          "prefix_cache_hit_rate": 0.1239070696977267,
+          "prometheus_prefix_cache_hit_rate": 0.1239070696977267,
+          "peak_kv_cache_usage_perc": 0.4729344729344729
+        }
+      ]
+    },
+    "accuracy_parity": {
+      "num_examples": 95,
+      "concurrency": 4,
+      "max_tokens": 320,
+      "models": {
+        "rag-sft": {
+          "count": 95,
+          "refusal_count": 50,
+          "answerable_count": 45,
+          "strict_grounding_pass_rate": 0.9368421052631579,
+          "refusal_recall": 1.0,
+          "refusal_precision": 1.0,
+          "refusal_f1": 1.0,
+          "failure_to_refuse_rate": 0.0,
+          "false_refusal_rate": 0.0,
+          "exact_refusal_prefix_rate": 1.0,
+          "gold_recall": 0.9333333333333333,
+          "citation_precision": 0.9444444444444444,
+          "think_leakage_rate": 0.0,
+          "truncation_rate": 0.0,
+          "median_output_tokens": 38.0,
+          "wall_clock_seconds": 27.033782349986723
+        },
+        "rag-dpo": {
+          "count": 95,
+          "refusal_count": 50,
+          "answerable_count": 45,
+          "strict_grounding_pass_rate": 0.9368421052631579,
+          "refusal_recall": 1.0,
+          "refusal_precision": 0.9803921568627451,
+          "refusal_f1": 0.99009900990099,
+          "failure_to_refuse_rate": 0.0,
+          "false_refusal_rate": 0.022222222222222223,
+          "exact_refusal_prefix_rate": 1.0,
+          "gold_recall": 0.9444444444444444,
+          "citation_precision": 0.9481481481481481,
+          "think_leakage_rate": 0.0,
+          "truncation_rate": 0.0,
+          "median_output_tokens": 39.0,
+          "wall_clock_seconds": 29.90146224599448
+        }
+      },
+      "phase_8d_nf4_reference": {
+        "rag-dpo": {
+          "source_file": "artifacts/phase_8d_metrics.json",
+          "phase_8d_key": "sft_dpo",
+          "metrics": {
+            "strict_grounding_pass_rate": 0.9368421052631579,
+            "refusal_recall": 1.0,
+            "refusal_precision": 0.9803921568627451,
+            "refusal_f1": 0.99009900990099,
+            "failure_to_refuse_rate": 0.0,
+            "false_refusal_rate": 0.022222222222222223,
+            "gold_recall": 0.9333333333333333,
+            "citation_precision": 0.9407407407407408,
+            "think_leakage_rate": 0.0,
+            "truncation_rate": 0.0,
+            "median_output_tokens": 38.0
+          }
+        },
+        "rag-sft": {
+          "source_file": "artifacts/phase_8d_metrics.json",
+          "phase_8d_key": "sft",
+          "metrics": {
+            "strict_grounding_pass_rate": 0.9157894736842105,
+            "refusal_recall": 1.0,
+            "refusal_precision": 0.9803921568627451,
+            "refusal_f1": 0.99009900990099,
+            "failure_to_refuse_rate": 0.0,
+            "false_refusal_rate": 0.022222222222222223,
+            "gold_recall": 0.9111111111111111,
+            "citation_precision": 0.9333333333333333,
+            "think_leakage_rate": 0.0,
+            "truncation_rate": 0.0,
+            "median_output_tokens": 38.0
+          }
+        }
+      },
+      "deltas_fp8_minus_nf4": {
+        "rag-dpo": {
+          "strict_grounding_pass_rate": 0.0,
+          "refusal_recall": 0.0,
+          "refusal_precision": 0.0,
+          "refusal_f1": 0.0,
+          "failure_to_refuse_rate": 0.0,
+          "false_refusal_rate": 0.0,
+          "gold_recall": 0.011111111111111072,
+          "citation_precision": 0.007407407407407307,
+          "think_leakage_rate": 0.0,
+          "truncation_rate": 0.0,
+          "median_output_tokens": 1.0
+        },
+        "rag-sft": {
+          "strict_grounding_pass_rate": 0.021052631578947434,
+          "refusal_recall": 0.0,
+          "refusal_precision": 0.019607843137254943,
+          "refusal_f1": 0.00990099009901002,
+          "failure_to_refuse_rate": 0.0,
+          "false_refusal_rate": -0.022222222222222223,
+          "gold_recall": 0.022222222222222254,
+          "citation_precision": 0.011111111111111072,
+          "think_leakage_rate": 0.0,
+          "truncation_rate": 0.0,
+          "median_output_tokens": 0.0
+        }
+      }
+    }
+  }
+}
