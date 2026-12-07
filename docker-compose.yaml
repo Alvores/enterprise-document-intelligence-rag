@@ -121,6 +121,15 @@ services:
       retries: 20
       start_period: 180s
 
+  frontend:
+    container_name: rag-frontend
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
 volumes:
   pgdata:
   phoenixdata:

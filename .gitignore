@@ -249,3 +249,9 @@ training/data/raw_pdfs/*.pdf
 training/artifacts/*
 !training/artifacts/.gitkeep
 !training/data/.gitkeep
+
+# Phase 10B: React + Vite Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+frontend/.env.*.local

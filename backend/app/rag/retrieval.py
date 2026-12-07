@@ -1,3 +1,5 @@
+import time
+from collections.abc import Iterator
 from typing import Any
 from urllib.parse import urlparse
 
@@ -148,6 +150,25 @@ class RetrievalService:
             ]
         return self._postprocessors
 
+    def _retrieve_and_rerank(
+        self, user_question: str
+    ) -> tuple[list[NodeWithScore], list[dict[str, Any]]]:
+        """Retrieve Top-K candidates, run postprocessors, and extract citation payloads."""
+        nodes = self.retriever.retrieve(user_question)
+        for postprocessor in self.postprocessors:
+            nodes = postprocessor.postprocess_nodes(nodes, query_str=user_question)
+
+        citations = [
+            {
+                "document_id": node.metadata.get("document_id", "Unknown"),
+                "filename": node.metadata.get("filename", "Unknown"),
+                "score": float(node.score) if node.score else 0.0,
+                "text": node.get_content().strip(),
+            }
+            for node in nodes
+        ]
+        return nodes, citations
+
     def query(self, user_question: str) -> dict[str, Any]:
         """Executes a RAG query, generates a grounded answer, and extracts citations."""
         logger.info("Executing RAG query", extra={"query": user_question})
@@ -158,10 +179,8 @@ class RetrievalService:
         self.embed_counter.reset_counts()
 
         try:
-            # 1. Retrieve candidates and rerank to the Top-N window-expanded nodes.
-            nodes = self.retriever.retrieve(user_question)
-            for postprocessor in self.postprocessors:
-                nodes = postprocessor.postprocess_nodes(nodes, query_str=user_question)
+            # 1. Retrieve candidates, rerank to Top-N window-expanded nodes, and extract citations.
+            nodes, citations = self._retrieve_and_rerank(user_question)
 
             if not nodes:
                 logger.info("Empty retrieval; returning empty response")
@@ -171,19 +190,7 @@ class RetrievalService:
             messages = build_grounded_messages(nodes, user_question)
             chat_response = llm_service.llm.chat(messages)
 
-            # 3. Extract citations (the exact chunks used by the LLM).
-            citations = []
-            for node in nodes:
-                citations.append(
-                    {
-                        "document_id": node.metadata.get("document_id", "Unknown"),
-                        "filename": node.metadata.get("filename", "Unknown"),
-                        "score": float(node.score) if node.score else 0.0,
-                        "text": node.get_content().strip(),
-                    }
-                )
-
-            # 4. Log exact telemetry (including vLLM cached prompt tokens).
+            # 3. Log exact telemetry (including vLLM cached prompt tokens).
             cached_prompt_tokens = extract_cached_prompt_tokens(chat_response)
             logger.info(
                 "Exact LLM Telemetry Captured",
@@ -197,7 +204,7 @@ class RetrievalService:
             )
             logger.info("Query successful", extra={"citations_retrieved": len(citations)})
 
-            # 5. Extract the assistant message content cleanly (avoid the
+            # 4. Extract the assistant message content cleanly (avoid the
             #    "assistant: " prefix that ChatResponse.__str__() prepends).
             message = getattr(chat_response, "message", None)
             if message is not None:
@@ -205,12 +212,92 @@ class RetrievalService:
             else:
                 answer = str(chat_response).strip()
 
-            # 6. Return the payload.
+            # 5. Return the payload.
             return {"answer": answer, "sources": citations}
 
         except Exception as e:
             logger.error("RAG query failed", extra={"error": str(e)})
             raise ValueError(f"Failed to process query: {str(e)}")
+
+    def query_stream(self, user_question: str) -> Iterator[tuple[str, dict[str, Any]]]:
+        """Streams citations, incremental answer tokens, and final telemetry as (event, payload)."""
+        logger.info("Executing RAG stream query", extra={"query": user_question})
+
+        LlamaIndexSettings.callback_manager = self.callback_manager
+        self.llm_counter.reset_counts()
+        self.embed_counter.reset_counts()
+        t_start = time.perf_counter()
+
+        try:
+            nodes, citations = self._retrieve_and_rerank(user_question)
+            retrieval_time_ms = round((time.perf_counter() - t_start) * 1000)
+            yield ("citations", {"sources": citations})
+
+            if not nodes:
+                logger.info("Empty retrieval; returning empty response")
+                yield ("token", {"delta": "Empty Response"})
+                yield (
+                    "telemetry",
+                    {
+                        "execution_time_ms": round((time.perf_counter() - t_start) * 1000),
+                        "retrieval_time_ms": retrieval_time_ms,
+                        "ttft_ms": None,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "total_llm_tokens": 0,
+                        "embedding_tokens": self.embed_counter.total_embedding_token_count,
+                        "cached_prompt_tokens": None,
+                    },
+                )
+                return
+
+            messages = build_grounded_messages(nodes, user_question)
+            t_llm_start = time.perf_counter()
+            stream = llm_service.llm.stream_chat(messages)
+
+            ttft_ms: int | None = None
+            cached_prompt_tokens: int | None = None
+
+            for chunk in stream:
+                delta = chunk.delta or ""
+                if delta:
+                    if ttft_ms is None:
+                        ttft_ms = round((time.perf_counter() - t_llm_start) * 1000)
+                    yield ("token", {"delta": delta})
+
+                chunk_cached = extract_cached_prompt_tokens(chunk)
+                if chunk_cached is not None:
+                    cached_prompt_tokens = chunk_cached
+
+            execution_time_ms = round((time.perf_counter() - t_start) * 1000)
+            logger.info(
+                "Exact LLM Telemetry Captured",
+                extra={
+                    "prompt_tokens": self.llm_counter.prompt_llm_token_count,
+                    "completion_tokens": self.llm_counter.completion_llm_token_count,
+                    "total_llm_tokens": self.llm_counter.total_llm_token_count,
+                    "embedding_tokens": self.embed_counter.total_embedding_token_count,
+                    "cached_prompt_tokens": cached_prompt_tokens,
+                    "ttft_ms": ttft_ms,
+                },
+            )
+            logger.info("Stream query successful", extra={"citations_retrieved": len(citations)})
+            yield (
+                "telemetry",
+                {
+                    "execution_time_ms": execution_time_ms,
+                    "retrieval_time_ms": retrieval_time_ms,
+                    "ttft_ms": ttft_ms,
+                    "prompt_tokens": self.llm_counter.prompt_llm_token_count,
+                    "completion_tokens": self.llm_counter.completion_llm_token_count,
+                    "total_llm_tokens": self.llm_counter.total_llm_token_count,
+                    "embedding_tokens": self.embed_counter.total_embedding_token_count,
+                    "cached_prompt_tokens": cached_prompt_tokens,
+                },
+            )
+        except Exception as e:
+            logger.error("RAG stream query failed", extra={"error": str(e)})
+            yield ("error", {"detail": f"Failed to process query: {e}"})
 
 
 # Singleton instance for the application

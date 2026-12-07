@@ -1,6 +1,9 @@
+import json
 import time
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 
 from backend.app.core.logging import logger
 from backend.app.core.security import verify_api_key
@@ -49,3 +52,29 @@ def execute_query(request: QueryRequest):
         raise HTTPException(
             status_code=500, detail="Failed to process query against the document database."
         )
+
+
+def format_sse(event: str, data: dict[str, Any]) -> str:
+    """Serialize a server-sent event frame."""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@router.post(
+    "/query/stream",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def execute_query_stream(request: QueryRequest):
+    def event_stream():
+        for event, payload in retrieval_service.query_stream(request.query):
+            yield format_sse(event, payload)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

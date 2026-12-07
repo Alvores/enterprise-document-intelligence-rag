@@ -47,6 +47,24 @@ def test_vllm_provider(monkeypatch):
     assert kwargs["max_tokens"] == 320
     extra_body = kwargs["additional_kwargs"]["extra_body"]
     assert extra_body["chat_template_kwargs"]["enable_thinking"] is False
+    assert kwargs["additional_kwargs"]["stream_options"] == {"include_usage": True}
+
+
+def test_vllm_stream_options_only_sent_when_streaming(monkeypatch):
+    """OpenAILike strips stream_options on non-streaming calls and preserves it when streaming."""
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "vllm")
+    monkeypatch.setattr(settings, "VLLM_MODEL", "rag-dpo")
+    monkeypatch.setattr(settings, "VLLM_BASE_URL", "http://localhost:8001/v1")
+    monkeypatch.setattr(settings, "VLLM_API_KEY", "EMPTY")
+
+    service = LLMService()
+    vllm = service.llm
+
+    non_stream_kwargs = vllm._get_model_kwargs()
+    assert "stream_options" not in non_stream_kwargs
+
+    stream_kwargs = vllm._get_model_kwargs(stream=True)
+    assert stream_kwargs["stream_options"] == {"include_usage": True}
 
 
 def test_ollama_provider(monkeypatch):
