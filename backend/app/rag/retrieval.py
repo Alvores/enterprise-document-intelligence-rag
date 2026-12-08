@@ -12,7 +12,8 @@ from llama_index.core.postprocessor import (
     SentenceTransformerRerank,
 )
 from llama_index.core.retrievers import VectorIndexRetriever
-from llama_index.core.schema import NodeWithScore
+from llama_index.core.schema import NodeWithScore, TextNode
+from llama_index.core.vector_stores import FilterOperator, MetadataFilter, MetadataFilters
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from llama_index.vector_stores.postgres import PGVectorStore
 from transformers import AutoTokenizer
@@ -24,6 +25,9 @@ from backend.app.services.llm_factory import llm_service
 
 _DOC_ID_KEYS = ("doc_id", "file_name", "filename", "document_id")
 _PAGE_KEYS = ("page", "page_label", "page_number")
+_CHAT_TEMPLATE_OVERHEAD_TOKENS = 96
+_ELLIPSIS_TOKEN_RESERVE = 4
+_MIN_TRUNCATED_CHUNK_TOKENS = 64
 
 
 def _resolve_metadata(metadata: dict[str, Any], keys: tuple[str, ...], fallback: str) -> str:
@@ -150,11 +154,109 @@ class RetrievalService:
             ]
         return self._postprocessors
 
-    def _retrieve_and_rerank(
-        self, user_question: str
+    def _fit_nodes_to_context_budget(
+        self,
+        nodes: list[NodeWithScore],
+        citations: list[dict[str, Any]],
+        user_question: str,
     ) -> tuple[list[NodeWithScore], list[dict[str, Any]]]:
-        """Retrieve Top-K candidates, run postprocessors, and extract citation payloads."""
-        nodes = self.retriever.retrieve(user_question)
+        """Pack reranked nodes within vLLM's safe prompt token budget, keeping citations 1:1."""
+        if not nodes:
+            return nodes, citations
+
+        max_prompt_tokens = (
+            settings.VLLM_CONTEXT_WINDOW - settings.VLLM_MAX_TOKENS - _CHAT_TEMPLATE_OVERHEAD_TOKENS
+        )
+
+        def _count_tokens(text: str) -> int:
+            return len(self.llm_tokenizer.encode(text, add_special_tokens=False))
+
+        fixed_tokens = _count_tokens(RAG_SYSTEM_PROMPT) + _count_tokens(
+            f"\n\nQuestion: {user_question}"
+        )
+        remaining = max(0, max_prompt_tokens - fixed_tokens)
+
+        kept_nodes: list[NodeWithScore] = []
+        kept_citations: list[dict[str, Any]] = []
+        truncated = False
+
+        for idx, (node, citation) in enumerate(zip(nodes, citations, strict=True), start=1):
+            metadata = getattr(node, "metadata", None) or {}
+            doc_id = _resolve_metadata(metadata, _DOC_ID_KEYS, "unknown")
+            page = _resolve_metadata(metadata, _PAGE_KEYS, "n/a")
+            header = f"[{idx}] (doc_id: {doc_id}, page: {page})\n"
+            prefix = f"\n\n{header}" if idx > 1 else header
+            text = node.get_content().strip()
+            full_block_tokens = _count_tokens(prefix + text)
+
+            if full_block_tokens <= remaining:
+                kept_nodes.append(node)
+                kept_citations.append(citation)
+                remaining -= full_block_tokens
+                continue
+
+            truncated = True
+            header_and_sep_tokens = _count_tokens(prefix)
+            available_text_tokens = remaining - header_and_sep_tokens - _ELLIPSIS_TOKEN_RESERVE
+            if available_text_tokens >= _MIN_TRUNCATED_CHUNK_TOKENS:
+                text_ids = self.llm_tokenizer.encode(text, add_special_tokens=False)
+                truncated_text = (
+                    self.llm_tokenizer.decode(
+                        text_ids[:available_text_tokens], skip_special_tokens=True
+                    ).rstrip()
+                    + "..."
+                )
+                kept_nodes.append(
+                    NodeWithScore(
+                        node=TextNode(text=truncated_text, metadata=dict(metadata)),
+                        score=node.score,
+                    )
+                )
+                kept_citations.append({**citation, "text": truncated_text})
+            break
+
+        if truncated:
+            logger.warning(
+                "Truncated retrieved context to fit model context window",
+                extra={
+                    "original_nodes": len(nodes),
+                    "kept_nodes": len(kept_nodes),
+                    "max_prompt_tokens": max_prompt_tokens,
+                },
+            )
+
+        return kept_nodes, kept_citations
+
+    def _retrieve_and_rerank(
+        self, user_question: str, document_ids: list[str] | None = None
+    ) -> tuple[list[NodeWithScore], list[dict[str, Any]]]:
+        """Retrieve Top-K candidates, run postprocessors, pack to budget, and build citations."""
+        if document_ids is not None:
+            if len(document_ids) == 0:
+                return [], []
+            for doc_id in document_ids:
+                if not doc_id or any(ch in doc_id for ch in ("'", ";", "\x00")):
+                    raise ValueError(f"Invalid document_id filter value: {doc_id!r}")
+            filters = MetadataFilters(
+                filters=[
+                    MetadataFilter(
+                        key="document_id",
+                        value=list(document_ids),
+                        operator=FilterOperator.IN,
+                    )
+                ]
+            )
+            retriever = VectorIndexRetriever(
+                index=self.index,
+                similarity_top_k=settings.TOP_K_RETRIEVAL,
+                vector_store_query_mode="hybrid",
+                alpha=HYBRID_VECTOR_WEIGHT,
+                filters=filters,
+            )
+        else:
+            retriever = self.retriever
+
+        nodes = retriever.retrieve(user_question)
         for postprocessor in self.postprocessors:
             nodes = postprocessor.postprocess_nodes(nodes, query_str=user_question)
 
@@ -167,11 +269,17 @@ class RetrievalService:
             }
             for node in nodes
         ]
-        return nodes, citations
+        return self._fit_nodes_to_context_budget(nodes, citations, user_question)
 
-    def query(self, user_question: str) -> dict[str, Any]:
+    def query(self, user_question: str, document_ids: list[str] | None = None) -> dict[str, Any]:
         """Executes a RAG query, generates a grounded answer, and extracts citations."""
-        logger.info("Executing RAG query", extra={"query": user_question})
+        logger.info(
+            "Executing RAG query",
+            extra={
+                "query": user_question,
+                "scoped_document_count": len(document_ids) if document_ids is not None else None,
+            },
+        )
 
         # Ensure callback manager is active
         LlamaIndexSettings.callback_manager = self.callback_manager
@@ -180,7 +288,7 @@ class RetrievalService:
 
         try:
             # 1. Retrieve candidates, rerank to Top-N window-expanded nodes, and extract citations.
-            nodes, citations = self._retrieve_and_rerank(user_question)
+            nodes, citations = self._retrieve_and_rerank(user_question, document_ids=document_ids)
 
             if not nodes:
                 logger.info("Empty retrieval; returning empty response")
@@ -219,9 +327,17 @@ class RetrievalService:
             logger.error("RAG query failed", extra={"error": str(e)})
             raise ValueError(f"Failed to process query: {str(e)}")
 
-    def query_stream(self, user_question: str) -> Iterator[tuple[str, dict[str, Any]]]:
+    def query_stream(
+        self, user_question: str, document_ids: list[str] | None = None
+    ) -> Iterator[tuple[str, dict[str, Any]]]:
         """Streams citations, incremental answer tokens, and final telemetry as (event, payload)."""
-        logger.info("Executing RAG stream query", extra={"query": user_question})
+        logger.info(
+            "Executing RAG stream query",
+            extra={
+                "query": user_question,
+                "scoped_document_count": len(document_ids) if document_ids is not None else None,
+            },
+        )
 
         LlamaIndexSettings.callback_manager = self.callback_manager
         self.llm_counter.reset_counts()
@@ -229,7 +345,7 @@ class RetrievalService:
         t_start = time.perf_counter()
 
         try:
-            nodes, citations = self._retrieve_and_rerank(user_question)
+            nodes, citations = self._retrieve_and_rerank(user_question, document_ids=document_ids)
             retrieval_time_ms = round((time.perf_counter() - t_start) * 1000)
             yield ("citations", {"sources": citations})
 

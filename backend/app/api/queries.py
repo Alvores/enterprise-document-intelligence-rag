@@ -24,7 +24,11 @@ def execute_query(request: QueryRequest):
 
     try:
         # Handoff to the RAG Engine
-        result = retrieval_service.query(request.query)
+        result = (
+            retrieval_service.query(request.query, document_ids=request.document_ids)
+            if request.document_ids is not None
+            else retrieval_service.query(request.query)
+        )
 
         # Calculate execution time
         execution_time_ms = int((time.time() - start_time) * 1000)
@@ -66,7 +70,12 @@ def format_sse(event: str, data: dict[str, Any]) -> str:
 )
 def execute_query_stream(request: QueryRequest):
     def event_stream():
-        for event, payload in retrieval_service.query_stream(request.query):
+        stream = (
+            retrieval_service.query_stream(request.query, document_ids=request.document_ids)
+            if request.document_ids is not None
+            else retrieval_service.query_stream(request.query)
+        )
+        for event, payload in stream:
             yield format_sse(event, payload)
 
     return StreamingResponse(

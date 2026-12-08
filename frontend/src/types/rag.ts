@@ -54,6 +54,10 @@ export interface DocumentStatusResponse {
   created_at: string;
 }
 
+export interface DocumentListResponse {
+  documents: DocumentStatusResponse[];
+}
+
 export interface DocumentRecord {
   document_id: string;
   filename: string;

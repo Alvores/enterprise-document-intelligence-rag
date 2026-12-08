@@ -206,4 +206,72 @@ describe("streamRagQuery", () => {
     expect(tokens).toEqual(["First "]);
     expect(onError).not.toHaveBeenCalled();
   });
+
+  it("serializes document_ids in the POST body when provided and omits it otherwise", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        createChunkedResponse(['event: citations\ndata: {"sources":[]}\n\n']),
+      )
+      .mockResolvedValueOnce(
+        createChunkedResponse(['event: citations\ndata: {"sources":[]}\n\n']),
+      );
+
+    await streamRagQuery({
+      baseUrl: "/api",
+      apiKey: "key",
+      query: "Scoped question",
+      documentIds: ["doc-1", "doc-2"],
+      callbacks: {},
+    });
+
+    const firstInit = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(JSON.parse(String(firstInit.body))).toEqual({
+      query: "Scoped question",
+      document_ids: ["doc-1", "doc-2"],
+    });
+
+    await streamRagQuery({
+      baseUrl: "/api",
+      apiKey: "key",
+      query: "Unscoped question",
+      callbacks: {},
+    });
+
+    const secondInit = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(JSON.parse(String(secondInit.body))).toEqual({
+      query: "Unscoped question",
+    });
+  });
+
+  it("formats HTML 502 gateway pages as a clean unavailable message without HTML tags", async () => {
+    const html502 =
+      "<html>\n<head><title>502 Bad Gateway</title></head>\n<body><center><h1>502 Bad Gateway</h1></center></body>\n</html>";
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(html502, {
+        status: 502,
+        statusText: "Bad Gateway",
+        headers: { "Content-Type": "text/html" },
+      }),
+    );
+
+    let caught: Error | undefined;
+    try {
+      await streamRagQuery({
+        baseUrl: "/api",
+        apiKey: "key",
+        query: "Hello?",
+        callbacks: {},
+      });
+    } catch (err) {
+      caught = err as Error;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught?.message).toBe(
+      "API unavailable (HTTP 502) — backend may still be starting up",
+    );
+    expect(caught?.message.toLowerCase()).not.toContain("<html");
+  });
 });

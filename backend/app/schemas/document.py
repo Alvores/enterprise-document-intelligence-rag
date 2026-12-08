@@ -38,3 +38,11 @@ class DocumentStatusResponse(BaseModel):
     status: str = Field(..., description="Current ingestion status (PENDING, READY, FAILED)")
     error_message: str | None = None
     created_at: datetime
+
+
+class DocumentListResponse(BaseModel):
+    """Response returned when listing indexed and pending documents."""
+
+    documents: list[DocumentStatusResponse] = Field(
+        default_factory=list, description="Documents ordered newest first"
+    )

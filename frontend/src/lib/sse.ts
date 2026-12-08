@@ -8,6 +8,7 @@ export interface StreamRagQueryParams {
   baseUrl: string;
   apiKey: string;
   query: string;
+  documentIds?: string[];
   signal?: AbortSignal;
   callbacks: RagStreamCallbacks;
 }
@@ -19,10 +20,18 @@ function isAbortError(error: unknown): boolean {
   return "name" in error && (error as { name?: string }).name === "AbortError";
 }
 
-function extractErrorDetail(rawBody: string, fallback: string): string {
+function isHtmlResponseBody(body: string): boolean {
+  return /^<!doctype\b|^<html\b/i.test(body.trim());
+}
+
+function extractErrorDetail(rawBody: string, fallback: string, status?: number): string {
   const trimmed = rawBody.trim();
   if (!trimmed) {
     return fallback;
+  }
+  if (isHtmlResponseBody(trimmed)) {
+    const label = status !== undefined ? `HTTP ${status}` : fallback;
+    return `API unavailable (${label}) — backend may still be starting up`;
   }
   try {
     const parsed = JSON.parse(trimmed) as {
@@ -43,7 +52,12 @@ function extractErrorDetail(rawBody: string, fallback: string): string {
 }
 
 function formatHttpError(status: number, statusText: string, rawBody: string): Error {
-  const detail = extractErrorDetail(rawBody, statusText || "Request failed");
+  if (isHtmlResponseBody(rawBody)) {
+    return new Error(
+      `API unavailable (HTTP ${status}) — backend may still be starting up`,
+    );
+  }
+  const detail = extractErrorDetail(rawBody, statusText || "Request failed", status);
   if (status === 401) {
     return new Error(`Unauthorized (401): ${detail}`);
   }
@@ -118,6 +132,7 @@ export async function streamRagQuery({
   baseUrl,
   apiKey,
   query,
+  documentIds,
   signal,
   callbacks,
 }: StreamRagQueryParams): Promise<void> {
@@ -126,6 +141,11 @@ export async function streamRagQuery({
   }
 
   const normalizedBase = baseUrl.replace(/\/+$/, "");
+  const requestBody: { query: string; document_ids?: string[] } = { query };
+  if (documentIds !== undefined) {
+    requestBody.document_ids = documentIds;
+  }
+
   let response: Response;
   try {
     response = await fetch(`${normalizedBase}/query/stream`, {
@@ -135,7 +155,7 @@ export async function streamRagQuery({
         Accept: "text/event-stream",
         "X-API-Key": apiKey,
       },
-      body: JSON.stringify({ query }),
+      body: JSON.stringify(requestBody),
       signal,
     });
   } catch (error) {

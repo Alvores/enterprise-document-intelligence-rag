@@ -5,6 +5,9 @@ class QueryRequest(BaseModel):
     """The incoming payload from the user."""
 
     query: str = Field(..., description="The question to ask the RAG system", min_length=2)
+    document_ids: list[str] | None = Field(
+        default=None, description="Optional list of document IDs to scope retrieval."
+    )
 
 
 class Citation(BaseModel):

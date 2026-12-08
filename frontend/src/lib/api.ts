@@ -1,4 +1,5 @@
 import type {
+  DocumentListResponse,
   DocumentStatusResponse,
   DocumentUploadResponse,
   HealthResponse,
@@ -23,6 +24,9 @@ async function parseErrorMessage(response: Response): Promise<string> {
   const trimmed = raw.trim();
   if (!trimmed) {
     return response.statusText || `HTTP ${response.status}`;
+  }
+  if (/^<!doctype\b|^<html\b/i.test(trimmed)) {
+    return `API unavailable (HTTP ${response.status}) — backend may still be starting up`;
   }
   try {
     const parsed = JSON.parse(trimmed) as { detail?: unknown };
@@ -89,6 +93,26 @@ export async function uploadDocument(
   }
 
   return (await response.json()) as DocumentUploadResponse;
+}
+
+export async function listDocuments(
+  baseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<DocumentListResponse> {
+  const response = await fetch(`${normalizeBaseUrl(baseUrl)}/documents`, {
+    method: "GET",
+    headers: {
+      "X-API-Key": apiKey,
+    },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new ApiError(response.status, await parseErrorMessage(response));
+  }
+
+  return (await response.json()) as DocumentListResponse;
 }
 
 export async function getDocumentStatus(

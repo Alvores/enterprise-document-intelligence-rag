@@ -255,3 +255,47 @@ def test_query_stream_cors_preflight(client):
         h.strip().lower() for h in response.headers["access-control-allow-headers"].split(",")
     }
     assert {"x-api-key", "content-type"}.issubset(allowed_headers)
+
+
+def test_query_stream_empty_document_ids_returns_empty_retrieval(client):
+    """Explicit document_ids=[] short-circuits retrieval without touching DB or LLM."""
+    mock_retriever = MagicMock()
+    mock_llm = MagicMock()
+
+    with (
+        patch.object(retrieval_service, "_retriever", mock_retriever),
+        patch.object(retrieval_service, "_postprocessors", []),
+        patch.object(llm_service, "_llm", mock_llm),
+    ):
+        response = client.post(
+            "/query/stream",
+            json={"query": "What is attention?", "document_ids": []},
+            headers={"X-API-Key": settings.API_KEY},
+        )
+
+    assert response.status_code == 200
+    frames = _parse_sse_frames(response.text)
+    assert [name for name, _ in frames] == ["citations", "token", "telemetry"]
+    assert frames[0][1] == {"sources": []}
+    assert frames[1][1] == {"delta": "Empty Response"}
+    mock_retriever.retrieve.assert_not_called()
+    mock_llm.stream_chat.assert_not_called()
+
+
+def test_query_stream_forwards_document_ids_to_service(client):
+    """Non-empty document_ids are forwarded to retrieval_service.query_stream."""
+    with patch("backend.app.api.queries.retrieval_service.query_stream") as mock_stream:
+        mock_stream.return_value = iter(
+            [
+                ("citations", {"sources": []}),
+                ("token", {"delta": "Scoped answer"}),
+            ]
+        )
+        response = client.post(
+            "/query/stream",
+            json={"query": "What is attention?", "document_ids": ["doc-1", "doc-2"]},
+            headers={"X-API-Key": settings.API_KEY},
+        )
+
+    assert response.status_code == 200
+    mock_stream.assert_called_once_with("What is attention?", document_ids=["doc-1", "doc-2"])

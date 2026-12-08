@@ -4,6 +4,7 @@ import {
   Clock,
   FileText,
   Loader2,
+  RefreshCw,
   UploadCloud,
   X,
 } from "lucide-react";
@@ -17,6 +18,19 @@ const POLL_INTERVAL_MS = 1500;
 interface DocumentSidebarProps {
   apiBaseUrl: string;
   apiKey: string;
+  documents: DocumentRecord[];
+  isLoadingDocuments: boolean;
+  loadError: string | null;
+  selectedDocIds: Set<string>;
+  onRefreshDocuments: () => void;
+  onUpsertDocument: (doc: DocumentRecord) => void;
+  onUpdateDocument: (
+    documentId: string,
+    patch: Partial<Pick<DocumentRecord, "status" | "chunk_count" | "error_message">>,
+  ) => void;
+  onToggleSelectDoc: (documentId: string) => void;
+  onSelectAllReady: () => void;
+  onSelectNone: () => void;
 }
 
 function isTerminalStatus(status: DocumentStatus): boolean {
@@ -64,8 +78,20 @@ function StatusBadge({ status }: { status: DocumentStatus }) {
   }
 }
 
-export function DocumentSidebar({ apiBaseUrl, apiKey }: DocumentSidebarProps) {
-  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+export function DocumentSidebar({
+  apiBaseUrl,
+  apiKey,
+  documents,
+  isLoadingDocuments,
+  loadError,
+  selectedDocIds,
+  onRefreshDocuments,
+  onUpsertDocument,
+  onUpdateDocument,
+  onToggleSelectDoc,
+  onSelectAllReady,
+  onSelectNone,
+}: DocumentSidebarProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -101,30 +127,23 @@ export function DocumentSidebar({ apiBaseUrl, apiKey }: DocumentSidebarProps) {
       stopPolling(documentId);
       const timer = window.setTimeout(async () => {
         pollTimersRef.current.delete(documentId);
-        if (!mountedRef.current) {
+        if (!mountedRef.current || !apiKeyRef.current.trim()) {
           return;
         }
         try {
           const latest = await getDocumentStatus(
             apiBaseUrl,
-            apiKeyRef.current,
+            apiKeyRef.current.trim(),
             documentId,
           );
           if (!mountedRef.current) {
             return;
           }
-          setDocuments((prev) =>
-            prev.map((doc) =>
-              doc.document_id === documentId
-                ? {
-                    ...doc,
-                    status: latest.status,
-                    chunk_count: latest.chunk_count,
-                    error_message: latest.error_message,
-                  }
-                : doc,
-            ),
-          );
+          onUpdateDocument(documentId, {
+            status: latest.status,
+            chunk_count: latest.chunk_count,
+            error_message: latest.error_message,
+          });
           if (!isTerminalStatus(latest.status)) {
             schedulePoll(documentId, POLL_INTERVAL_MS);
           }
@@ -132,7 +151,6 @@ export function DocumentSidebar({ apiBaseUrl, apiKey }: DocumentSidebarProps) {
           if (!mountedRef.current) {
             return;
           }
-          // Stop polling on 401/404; retry once more on transient network hiccups.
           if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
             setUploadError(`Status polling stopped: ${err.message}`);
             return;
@@ -142,8 +160,23 @@ export function DocumentSidebar({ apiBaseUrl, apiKey }: DocumentSidebarProps) {
       }, delayMs);
       pollTimersRef.current.set(documentId, timer);
     },
-    [apiBaseUrl, stopPolling],
+    [apiBaseUrl, onUpdateDocument, stopPolling],
   );
+
+  // Automatically poll any fetched or uploaded document that is still PENDING / PROCESSING.
+  useEffect(() => {
+    if (!apiKey.trim()) {
+      return;
+    }
+    for (const doc of documents) {
+      if (
+        (doc.status === "PENDING" || doc.status === "PROCESSING") &&
+        !pollTimersRef.current.has(doc.document_id)
+      ) {
+        schedulePoll(doc.document_id, POLL_INTERVAL_MS);
+      }
+    }
+  }, [apiKey, documents, schedulePoll]);
 
   const handleFile = useCallback(
     async (file: File) => {
@@ -173,18 +206,12 @@ export function DocumentSidebar({ apiBaseUrl, apiKey }: DocumentSidebarProps) {
           uploaded_at: result.uploaded_at,
         };
 
-        setDocuments((prev) => {
-          const withoutExisting = prev.filter(
-            (doc) => doc.document_id !== record.document_id,
-          );
-          return [record, ...withoutExisting];
-        });
+        onUpsertDocument(record);
 
         if (isDuplicate) {
           setUploadNotice(
             `"${result.filename}" is already indexed (duplicate skipped).`,
           );
-          // Sync authoritative status from GET /documents/{id}.
           schedulePoll(result.document_id, 0);
         } else if (!isTerminalStatus(result.status)) {
           schedulePoll(result.document_id, POLL_INTERVAL_MS);
@@ -200,7 +227,7 @@ export function DocumentSidebar({ apiBaseUrl, apiKey }: DocumentSidebarProps) {
         }
       }
     },
-    [apiBaseUrl, apiKey, schedulePoll],
+    [apiBaseUrl, apiKey, onUpsertDocument, schedulePoll],
   );
 
   const onDrop = (event: React.DragEvent<HTMLDivElement>) => {
@@ -211,6 +238,11 @@ export function DocumentSidebar({ apiBaseUrl, apiKey }: DocumentSidebarProps) {
       void handleFile(file);
     }
   };
+
+  const readyDocs = documents.filter((doc) => doc.status === "READY");
+  const selectedReadyCount = readyDocs.filter((doc) =>
+    selectedDocIds.has(doc.document_id),
+  ).length;
 
   return (
     <aside className="flex w-full flex-col border-b border-slate-800 bg-slate-900/50 lg:w-80 lg:shrink-0 lg:border-r lg:border-b-0">
@@ -304,57 +336,134 @@ export function DocumentSidebar({ apiBaseUrl, apiKey }: DocumentSidebarProps) {
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 pb-4">
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-[11px] font-medium tracking-wider text-slate-400 uppercase">
-            Session Uploads
-          </span>
-          <span className="font-mono text-[11px] text-slate-500">
-            {documents.length}
-          </span>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-medium tracking-wider text-slate-400 uppercase">
+              Indexed Documents
+            </span>
+            <span className="font-mono text-[11px] text-slate-500">
+              ({documents.length})
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {readyDocs.length > 0 && (
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={onSelectAllReady}
+                  disabled={selectedReadyCount === readyDocs.length}
+                  className="text-sky-400 transition hover:text-sky-300 disabled:cursor-default disabled:text-slate-600"
+                >
+                  All
+                </button>
+                <span className="text-slate-700">/</span>
+                <button
+                  type="button"
+                  onClick={onSelectNone}
+                  disabled={selectedReadyCount === 0}
+                  className="text-sky-400 transition hover:text-sky-300 disabled:cursor-default disabled:text-slate-600"
+                >
+                  None
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onRefreshDocuments}
+              disabled={!apiKey.trim() || isLoadingDocuments}
+              title="Refresh indexed documents"
+              aria-label="Refresh indexed documents"
+              className="rounded p-1 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${isLoadingDocuments ? "animate-spin" : ""}`}
+              />
+            </button>
+          </div>
         </div>
+
+        {loadError && (
+          <div className="mb-2.5 flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+            <span>{loadError}</span>
+          </div>
+        )}
 
         {documents.length === 0 ? (
           <div className="rounded-lg border border-slate-800/80 bg-slate-950/40 px-3 py-4 text-center text-xs text-slate-500">
-            Uploaded PDFs will appear here with live ingestion status.
+            {!apiKey.trim()
+              ? "Enter your X-API-Key to load indexed documents."
+              : isLoadingDocuments
+                ? "Loading indexed documents…"
+                : "No indexed documents yet. Upload a PDF above to get started."}
           </div>
         ) : (
           <ul className="space-y-2">
-            {documents.map((doc) => (
-              <li
-                key={doc.document_id}
-                className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <FileText className="h-4 w-4 shrink-0 text-slate-400" />
-                    <span
-                      title={doc.filename}
-                      className="truncate text-xs font-medium text-slate-200"
-                    >
-                      {doc.filename}
-                    </span>
+            {documents.map((doc) => {
+              const isReady = doc.status === "READY";
+              const isSelected = isReady && selectedDocIds.has(doc.document_id);
+
+              return (
+                <li
+                  key={doc.document_id}
+                  onClick={
+                    isReady
+                      ? () => onToggleSelectDoc(doc.document_id)
+                      : undefined
+                  }
+                  className={`rounded-lg border p-3 transition ${
+                    isReady
+                      ? isSelected
+                        ? "cursor-pointer border-sky-500/40 bg-slate-950/90 hover:border-sky-500/60"
+                        : "cursor-pointer border-slate-800/80 bg-slate-950/40 opacity-70 hover:border-slate-700 hover:opacity-100"
+                      : "border-slate-800 bg-slate-950/70"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      {isReady ? (
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => onToggleSelectDoc(doc.document_id)}
+                          onClick={(event) => event.stopPropagation()}
+                          aria-label={`Include ${doc.filename} in search scope`}
+                          className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-slate-600 bg-slate-900 accent-sky-500"
+                        />
+                      ) : (
+                        <FileText className="h-4 w-4 shrink-0 text-slate-400" />
+                      )}
+                      <span
+                        title={doc.filename}
+                        className="truncate text-xs font-medium text-slate-200"
+                      >
+                        {doc.filename}
+                      </span>
+                    </div>
+                    <StatusBadge status={doc.status} />
                   </div>
-                  <StatusBadge status={doc.status} />
-                </div>
 
-                <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-slate-500">
-                  <span title={doc.document_id}>
-                    id: {doc.document_id.slice(0, 8)}
-                  </span>
-                  {doc.chunk_count > 0 && (
-                    <span className="text-slate-400">
-                      {doc.chunk_count} chunks
+                  <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-slate-500">
+                    <span title={doc.document_id}>
+                      id: {doc.document_id.slice(0, 8)}
                     </span>
-                  )}
-                </div>
+                    {doc.chunk_count > 0 && (
+                      <span className="text-slate-400">
+                        {doc.chunk_count} chunks
+                      </span>
+                    )}
+                  </div>
 
-                {doc.error_message && (
-                  <p className="mt-1.5 text-[11px] text-rose-300">
-                    {doc.error_message}
-                  </p>
-                )}
-              </li>
-            ))}
+                  {doc.error_message && (
+                    <p className="mt-1.5 text-[11px] text-rose-300">
+                      {doc.error_message}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
