@@ -6,6 +6,10 @@ This guide covers local full-stack execution (CPU/Ollama or Gemini), local GPU s
 
 ---
 
+## 0. Data Retrievl
+This project was test using attention is all you need. You can fetch this by using:
+curl -L -o data/attention_is_all_you_need.pdf https://arxiv.org/pdf/1706.03762.pdf
+
 ## 1. Prerequisites
 
 | Requirement | Purpose |
