@@ -11,6 +11,7 @@ from backend.app.core.security import verify_api_key
 from backend.app.db.connection import db_manager
 from backend.app.rag.ingestion import ingestion_service
 from backend.app.schemas.document import (
+    DocumentListResponse,
     DocumentStatusResponse,
     DocumentUploadResponse,
     PubSubPushEnvelope,
@@ -104,6 +105,42 @@ def process_document_worker(
     except Exception as e:
         logger.error("Worker document processing failed", extra={"error": str(e)})
         raise HTTPException(status_code=500, detail=f"Failed to process document event: {e}")
+
+
+@router.get(
+    "/documents",
+    response_model=DocumentListResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def list_documents():
+    try:
+        with db_manager.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, filename, chunk_count, status, error_message, created_at
+                    FROM documents
+                    ORDER BY created_at DESC;
+                    """
+                )
+                rows = cur.fetchall()
+                return DocumentListResponse(
+                    documents=[
+                        DocumentStatusResponse(
+                            document_id=str(row[0]),
+                            filename=row[1],
+                            chunk_count=row[2],
+                            status=row[3],
+                            error_message=row[4],
+                            created_at=row[5],
+                        )
+                        for row in rows
+                    ]
+                )
+    except Exception as e:
+        logger.error("Document list retrieval failed", extra={"error": str(e)})
+        raise HTTPException(status_code=500, detail="Failed to list documents.")
 
 
 @router.get(

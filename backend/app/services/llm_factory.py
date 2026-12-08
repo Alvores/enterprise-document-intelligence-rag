@@ -58,7 +58,13 @@ class LLMService:
             context_window=settings.VLLM_CONTEXT_WINDOW,
             max_tokens=settings.VLLM_MAX_TOKENS,
             temperature=settings.VLLM_TEMPERATURE,
-            additional_kwargs={"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}},
+            # LlamaIndex OpenAI._get_model_kwargs() preserves stream_options when
+            # stream=True (stream_chat/astream_chat) and strips it on non-streaming
+            # chat()/complete() calls so vLLM returns final usage/cached_tokens safely.
+            additional_kwargs={
+                "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
+                "stream_options": {"include_usage": True},
+            },
         )
 
     def _build_gemini(self):

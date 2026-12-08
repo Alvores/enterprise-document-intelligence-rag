@@ -174,6 +174,7 @@ class IngestionService:
             raw_text = self.extract_text(pdf_bytes)
 
             doc = LlamaDocument(
+                id_=document_id,
                 text=raw_text,
                 metadata={
                     "filename": filename,

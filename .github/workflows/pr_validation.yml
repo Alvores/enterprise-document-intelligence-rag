@@ -69,6 +69,8 @@ jobs:
           TEST_API_URL: "http://localhost:8000"
           API_KEY: "mock-super-secret-key"
         run: |
+          export NLTK_DATA="$HOME/nltk_data"
+          mkdir -p -m 700 "$NLTK_DATA"
           cd backend
           pytest
 

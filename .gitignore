@@ -248,4 +248,15 @@ training/data/raw_pdfs/*.pdf
 !training/data/raw_pdfs/.gitkeep
 training/artifacts/*
 !training/artifacts/.gitkeep
+!training/artifacts/*.json
 !training/data/.gitkeep
+
+# Phase 10B: React + Vite Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+frontend/.env.*.local
+
+# Allow frontend TypeScript utility modules under frontend/src/lib/
+!frontend/src/lib/
+!frontend/src/lib/**

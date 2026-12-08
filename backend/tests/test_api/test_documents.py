@@ -18,8 +18,9 @@ VALID_EVENT = {
 
 
 class _FakeCursor:
-    def __init__(self, row):
+    def __init__(self, row=None, rows=None):
         self._row = row
+        self._rows = rows if rows is not None else []
 
     def __enter__(self):
         return self
@@ -33,10 +34,13 @@ class _FakeCursor:
     def fetchone(self):
         return self._row
 
+    def fetchall(self):
+        return self._rows
+
 
 class _FakeConnection:
-    def __init__(self, row):
-        self._cursor = _FakeCursor(row)
+    def __init__(self, row=None, rows=None):
+        self._cursor = _FakeCursor(row=row, rows=rows)
 
     def cursor(self):
         return self._cursor
@@ -46,8 +50,8 @@ class _FakeConnection:
 
 
 @contextmanager
-def _fake_db_connection(row):
-    yield _FakeConnection(row)
+def _fake_db_connection(row=None, rows=None):
+    yield _FakeConnection(row=row, rows=rows)
 
 
 def _encode_push_envelope(event: dict) -> dict:
@@ -247,3 +251,37 @@ def test_get_document_status_invalid_uuid(client):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Document not found."
+
+
+def test_list_documents_unauthorized(client):
+    """Ensure GET /documents rejects requests without X-API-Key."""
+    response = client.get("/documents")
+    assert response.status_code == 401
+
+
+@patch("backend.app.api.documents.db_manager.get_connection")
+def test_list_documents_returns_ordered_list(mock_get_connection, client):
+    """Ensure GET /documents returns indexed and pending documents in newest-first order."""
+    newer_ts = datetime(2026, 12, 7, 12, 0, 0, tzinfo=UTC)
+    older_ts = datetime(2026, 12, 6, 12, 0, 0, tzinfo=UTC)
+    second_id = "22222222-2222-2222-2222-222222222222"
+
+    mock_get_connection.return_value = _fake_db_connection(
+        rows=[
+            (uuid.UUID(second_id), "newer.pdf", 0, "PENDING", None, newer_ts),
+            (uuid.UUID(DOCUMENT_ID), "older.pdf", 42, "READY", None, older_ts),
+        ]
+    )
+
+    response = client.get("/documents", headers={"X-API-Key": settings.API_KEY})
+
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["documents"]) == 2
+    assert data["documents"][0]["document_id"] == second_id
+    assert data["documents"][0]["filename"] == "newer.pdf"
+    assert data["documents"][0]["status"] == "PENDING"
+    assert data["documents"][1]["document_id"] == DOCUMENT_ID
+    assert data["documents"][1]["filename"] == "older.pdf"
+    assert data["documents"][1]["chunk_count"] == 42
+    assert data["documents"][1]["status"] == "READY"
