@@ -7,6 +7,7 @@ A production-ready Retrieval-Augmented Generation (RAG) platform built with Fast
 | Layer | Technology | Justification |
 |-------|------------|---------------|
 | **API** | FastAPI 0.116 | Modern, async-capable, automatic OpenAPI docs |
+| **Frontend** | React 19 + Vite + TypeScript + Tailwind v4 + Nginx | Streaming RAG workbench using custom `fetch` + `ReadableStream` POST SSE client with `AbortController`, backed by an unbuffered `/api/` Nginx reverse proxy (`proxy_buffering off`, Docker DNS `resolver 127.0.0.11`) |
 | **Security** | FastAPI Security | Native dependency injection for X-API-Key header validation; secrets vaulted in GCP |
 | **RAG Core** | LlamaIndex 0.14 | Native structures for document retrieval |
 | **Vector DB** | PostgreSQL 16 + pgvector | Enterprise-grade, ACID-compliant, private VPC IP, hybrid search ready via pgvector |
@@ -25,15 +26,11 @@ A production-ready Retrieval-Augmented Generation (RAG) platform built with Fast
 
 ## Data Flow
 
-### Current (Phase 9)
-- **Ingestion:** `PDF → GCS + Pub/Sub Push → PyMuPDF → Sentence-Window Nodes → BGE Embeddings → pgvector`
-- **Query & Grounded Synthesis:** `Query → Hybrid Search (Top-25) → Window Expansion + Cross-Encoder Rerank (Top-5) → build_grounded_messages() (RAG_SYSTEM_PROMPT → [1]..[5] sources → Question:) → LLMService (vllm via http://vllm:8000/v1 | ollama | gemini) → JSON Response + Citations + cached_prompt_tokens Telemetry`
+### Current (`v0.2.0`)
+- **Document Library & Ingestion:** `GET /documents` auto-loads indexed documents into the React SPA; `PDF → GCS + Pub/Sub Push (or local staging) → PyMuPDF → Sentence-Window Nodes (id_=document_id) → BGE Embeddings → pgvector`
+- **Query & Streaming Grounded Synthesis:** `Query + optional document_ids → Pre-Retrieval pgvector Metadata Filter → Hybrid Search (Top-25) → Window Expansion + Cross-Encoder Rerank (Top-5) → Exact-Tokenizer Context Packing (≤4096) → build_grounded_messages() (RAG_SYSTEM_PROMPT → [1]..[5] sources → Question:) → vLLM / Ollama / Gemini → POST /query/stream SSE (citations → token* → telemetry) → React SPA`
 
-Static-before-dynamic prompt ordering (`RAG_SYSTEM_PROMPT` followed by `[1]..[5]` numbered source blocks before the dynamic `Question:` suffix) preserves exact training-serving parity and maximizes vLLM Automatic Prefix Caching hit rates (`95.7%` warm hits).
-
-### Target (Phase 10)
-- **Ingestion:** `PDF → GCS + Pub/Sub Push → PyMuPDF → Sentence-Window Nodes → BGE Embeddings → pgvector`
-- **Query:** `Query → Hybrid Search (Top-25) → Window Expansion + Cross-Encoder Rerank (Top-5) → vLLM (FP8 rag-sft + Dynamic LoRA rag-dpo + Prefix Cache) → SSE Stream (React SPA)`
+Static-before-dynamic prompt ordering (`RAG_SYSTEM_PROMPT` followed by `[1]..[5]` numbered source blocks before the dynamic `Question:` suffix) preserves exact training-serving parity and maximizes vLLM Automatic Prefix Caching hit rates (`95.7%` warm hits in Gate 3, up to `97%` in live workbench sessions).
 
 ## Status Tracker
 - ✅ **Phase 1 (Foundation):** FastAPI, PostgreSQL, pgvector, Logging, Health endpoints
@@ -45,7 +42,7 @@ Static-before-dynamic prompt ordering (`RAG_SYSTEM_PROMPT` followed by `[1]..[5]
 - ✅ **v0.2.0 Phase 7 (Async Ingestion & Reranking):** GCS + Pub/Sub ingestion, sentence-window parsing, cross-encoder reranking
 - ✅ **v0.2.0 Phase 8 (Post-Training):** Isolated CUDA workspace, synthetic RAG SFT + DPO datasets, QLoRA SFT + DPO alignment of Qwen3-8B, and Gate 2 3-way ablation (`PROMOTE SFT+DPO`)
 - ✅ **v0.2.0 Phase 9 (Serving):** Offline `FP8_DYNAMIC` quantization (`15.27 GB → 8.80 GB`), isolated GPU Compose vLLM sidecar serving `rag-sft` + dynamic LoRA `rag-dpo`, 3-provider `LLMService`, prefix-cache-ordered `build_grounded_messages()`, `cached_prompt_tokens` telemetry, and Gate 3 serving benchmark (`PASS`)
-- ⏳ **v0.2.0 Phase 10 (Frontend):** React SPA with SSE token streaming and citations
+- ✅ **v0.2.0 Phase 10 (Frontend):** React 19 + TypeScript SPA with POST SSE token streaming (`citations → token* → telemetry`), `AbortController` stop-generation, PDF upload & `GET /documents` library scoping, exact-tokenizer context packing, and containerized Nginx `/api/` reverse proxy
 
 ## Evaluation Benchmarks (Ablation Gates)
 | Metric | Gate 0 (Baseline) | Gate 1 (Reranker) |

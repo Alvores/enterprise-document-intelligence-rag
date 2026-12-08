@@ -68,13 +68,14 @@
 - [x] Load the DPO LoRA adapter dynamically (`rag-sft` + `rag-dpo`) and run Gate 3 serving & accuracy-parity benchmarks (`PASS`)
 
 ### Phase 10: React SPA & SSE Frontend (ADR-020)
-- [ ] React SPA
-- [ ] PDF upload UI
-- [ ] Chat interface with SSE token streaming and citation delivery
-- [ ] Deployment
+- [x] React 19 + Vite + TypeScript + Tailwind v4 SPA (`frontend/`)
+- [x] PDF upload UI, `GET /documents` library auto-load, and pre-retrieval `document_ids` scoping
+- [x] Chat interface with POST SSE token streaming (`citations → token* → telemetry`), `AbortController` stop-generation, and interactive citation cards
+- [x] Containerized Docker Compose deployment via unbuffered Nginx `/api/` reverse proxy (`rag-frontend` on `:3000`; GCP Cloud Run/CDN frontend hosting tracked in post-v0.2.0 backlog)
 
-## Post-v0.2.0 Polish & Performance Backlog
-- [ ] Optimize CPU reranker latency on Cloud Run (`cpu = "4"`, tune `TOP_K_RETRIEVAL`, evaluate ONNX/MiniLM, deduplicate overlapping sentence windows)
-- [ ] Share a single `HuggingFaceEmbedding` singleton across `IngestionService` and `RetrievalService`
-- [ ] Migrate deprecated `llama-index-llms-gemini` to `llama-index-llms-google-genai`
-- [ ] Post-training v2: mine on-policy SFT multi-source failures for DPO preference pairs and evaluate collision-resistant source tags (`[Source 1]`) for academic PDFs
+## Post-v0.2.0 Polish & Future Extensions
+- [ ] **CPU Reranker Latency & Embedding Singleton:** Optimize CPU reranker latency (`~5–7s` observed vs. `~200–570ms` warm vLLM TTFT) via `cpu = "4"` on Cloud Run, `TOP_K_RETRIEVAL` tuning, ONNX INT8 / MiniLM distillation, or GPU reranker co-location; share a single `HuggingFaceEmbedding` singleton across `IngestionService` and `RetrievalService`
+- [ ] **Multi-Tenant Document Scoping:** Bind PDF uploads and pre-retrieval `pgvector` `document_ids` filters to authenticated user/tenant JWT claims instead of a shared global document pool
+- [ ] **Document Lifecycle & Ingestion Guardrails:** Add `DELETE /documents/{id}` cascading to `pgvector` `delete_ref_doc()` and ingestion-time sub-splitting for oversized bullet/table chunks
+- [ ] **Cloud Frontend Hosting:** Deploy the Nginx/React container to GCP Cloud Run or GCS + Cloud CDN behind HTTPS/IAP with Terraform-managed `CORS_ORIGINS`
+- [ ] **Post-Training v2 & SDK Maintenance:** Mine on-policy SFT multi-source failures for DPO preference pairs, evaluate collision-resistant `[Source 1]` source tags for academic PDFs, and migrate deprecated `llama-index-llms-gemini` to `llama-index-llms-google-genai`
